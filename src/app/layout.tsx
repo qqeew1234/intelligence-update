@@ -2,16 +2,27 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://intel.yunyun.page"),
-  title: "Intelligence Update — Official AI Releases & Signals",
+  metadataBase: new URL("https://pulse.yunyun.page"),
+  title: "Pulse — Official AI & Compute Releases & Signals",
   description:
-    "Signal-first tracker for official AI releases, SDK updates, and Gemini-evaluated industry signals.",
+    "Signal-first tracker for official AI & Compute releases, SDK updates, and Gemini-evaluated industry signals.",
   icons: {
     icon: [
-      { url: "/favicon.ico?v=4", sizes: "any" },
-      { url: "/favicon.png?v=4", type: "image/png", sizes: "192x192" },
+      {
+        url: "/favicon-light.png?v=5",
+        media: "(prefers-color-scheme: light)",
+        type: "image/png",
+        sizes: "192x192",
+      },
+      {
+        url: "/favicon-dark.png?v=5",
+        media: "(prefers-color-scheme: dark)",
+        type: "image/png",
+        sizes: "192x192",
+      },
+      { url: "/favicon.ico?v=5", sizes: "any" },
     ],
-    apple: [{ url: "/apple-touch-icon.png?v=3", sizes: "180x180", type: "image/png" }],
+    apple: [{ url: "/apple-touch-icon.png?v=5", sizes: "180x180", type: "image/png" }],
   },
 };
 

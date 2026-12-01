@@ -6,7 +6,7 @@ import { readStore } from "@/lib/storage";
 import { getRumorEvaluatorInfo } from "@/lib/summarizer";
 
 export const metadata: Metadata = {
-  title: "Compute Intel — Official AI Silicon, GPU & Infrastructure Releases & Signals",
+  title: "Pulse Compute — Official AI Silicon, GPU & Infrastructure Signals",
   description:
     "Official GPU, AI silicon, Apple Silicon, local LLM compute runtimes and Gemini-evaluated compute signals.",
 };

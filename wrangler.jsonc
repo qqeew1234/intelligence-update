@@ -7,7 +7,7 @@
   "workers_dev": true,
   "routes": [
     {
-      "pattern": "intel.yunyun.page",
+      "pattern": "pulse.yunyun.page",
       "custom_domain": true
     }
   ],

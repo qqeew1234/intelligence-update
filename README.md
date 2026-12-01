@@ -1,8 +1,8 @@
-# Intelligence Update
+# Pulse
 
-> **Official AI releases & Gemini-synthesized rumor radar — zero fluff.**
+> **Official AI & Compute releases and Gemini-evaluated industry signals — zero fluff.**
 
-- **Live URL**: [https://intel.yunyun.page](https://intel.yunyun.page)
+- **Live URL**: [https://pulse.yunyun.page](https://pulse.yunyun.page)
 - **GitHub Repository**: [https://github.com/qqeew1234/intelligence-update](https://github.com/qqeew1234/intelligence-update)
 
 ## Features

@@ -16,7 +16,7 @@ async function main() {
 
   for (const domain of domains) {
     console.log(
-      `[Intelligence Update:${domain}] Starting sync (Rumor eval mode: ${evaluator.mode}, model: ${evaluator.model})`
+      `[Pulse:${domain}] Starting sync (Rumor eval mode: ${evaluator.mode}, model: ${evaluator.model})`
     );
 
     const result = await runSync({
