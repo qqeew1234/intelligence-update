@@ -23,6 +23,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { getOfficialVendorHubs } from "@/lib/seo";
 import type {
   Audience,
   Category,
@@ -45,6 +46,7 @@ interface EvaluatorInfo {
 
 interface UpdateFeedClientProps {
   domain?: Domain;
+  initialVendor?: string;
   initialUpdates: UpdateItem[];
   initialLastSyncedAt: string | null;
   initialSyncLogs: SyncSourceReport[];
@@ -174,6 +176,7 @@ function formatRelativeTime(iso: string | null, nowMs: number): string {
 
 export function UpdateFeedClient({
   domain = "ai",
+  initialVendor,
   initialUpdates,
   initialLastSyncedAt,
   initialSyncLogs,
@@ -181,6 +184,7 @@ export function UpdateFeedClient({
   evaluator: initialEvaluator,
   initialBuildId,
 }: UpdateFeedClientProps) {
+  const vendorHubs = useMemo(() => getOfficialVendorHubs(domain), [domain]);
   const subscriptionsKey =
     domain === "hardware" ? SUBSCRIPTIONS_KEY_HARDWARE : SUBSCRIPTIONS_KEY_AI;
   const defaultPinned =
@@ -198,7 +202,9 @@ export function UpdateFeedClient({
   const [audienceFilter, setAudienceFilter] = useState<"all" | Audience>("all");
   const [majorOnly, setMajorOnly] = useState(false);
   const [subscribedOnly, setSubscribedOnly] = useState(false);
-  const [selectedOfficialVendor, setSelectedOfficialVendor] = useState<string>("all");
+  const [selectedOfficialVendor, setSelectedOfficialVendor] = useState<string>(
+    initialVendor ?? "all"
+  );
 
   // Rumor filters
   const [credibilityFilter, setCredibilityFilter] = useState<
@@ -544,12 +550,22 @@ export function UpdateFeedClient({
                 height={36}
                 className="hidden h-8 w-8 shrink-0 rounded-lg shadow-xs dark:block sm:h-9 sm:w-9"
               />
-              <h1
-                translate="no"
-                className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 sm:text-2xl"
-              >
-                Pulse
-              </h1>
+              {initialVendor ? (
+                <Link
+                  href={domain === "hardware" ? "/compute" : "/ai"}
+                  translate="no"
+                  className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 sm:text-2xl"
+                >
+                  Pulse
+                </Link>
+              ) : (
+                <h1
+                  translate="no"
+                  className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 sm:text-2xl"
+                >
+                  Pulse
+                </h1>
+              )}
               <nav
                 aria-label="Feed domain"
                 className="glass-inset inline-flex items-center rounded-xl p-1"
@@ -918,6 +934,39 @@ export function UpdateFeedClient({
 
       {/* Main Feed */}
       <main className="mx-auto mt-5 max-w-4xl px-4">
+        {initialVendor && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/[0.06] bg-white/60 px-4 py-3 backdrop-blur-md dark:border-white/[0.08] dark:bg-white/[0.04]">
+            <div>
+              <nav
+                aria-label="Breadcrumb"
+                className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400"
+              >
+                <Link
+                  href={domain === "hardware" ? "/compute" : "/ai"}
+                  className="transition hover:text-neutral-900 dark:hover:text-neutral-100"
+                >
+                  {domain === "hardware" ? "Compute" : "AI"}
+                </Link>
+                <span aria-hidden="true">/</span>
+                <span translate="no" className="text-neutral-800 dark:text-neutral-200">
+                  {initialVendor}
+                </span>
+              </nav>
+              <h1
+                translate="no"
+                className="mt-0.5 text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-50"
+              >
+                {initialVendor} Updates
+              </h1>
+            </div>
+            <Link
+              href={domain === "hardware" ? "/compute" : "/ai"}
+              className="rounded-xl bg-black/[0.05] px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-black/[0.09] dark:bg-white/[0.08] dark:text-neutral-200 dark:hover:bg-white/[0.14]"
+            >
+              View All {domain === "hardware" ? "Compute" : "AI"}
+            </Link>
+          </div>
+        )}
         {activeTrack === "rumor" && (
           <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 backdrop-blur-md dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -1250,6 +1299,63 @@ export function UpdateFeedClient({
           </div>
         )}
       </main>
+
+      {/* SEO Vendor Hub & Feed Links Footer */}
+      <footer className="mx-auto mt-10 max-w-4xl px-4 pb-6">
+        <div className="rounded-2xl border border-black/[0.06] bg-white/45 px-4 py-4 backdrop-blur-md dark:border-white/[0.07] dark:bg-white/[0.03]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              {domain === "hardware" ? "Compute Vendors" : "AI Vendors"}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+              <Link href="/ai" className="hover:text-neutral-900 dark:hover:text-neutral-100">
+                AI Feed
+              </Link>
+              <Link href="/compute" className="hover:text-neutral-900 dark:hover:text-neutral-100">
+                Compute Feed
+              </Link>
+              <a
+                href="/ai/rss.xml"
+                className="hover:text-neutral-900 dark:hover:text-neutral-100"
+              >
+                AI RSS
+              </a>
+              <a
+                href="/compute/rss.xml"
+                className="hover:text-neutral-900 dark:hover:text-neutral-100"
+              >
+                Compute RSS
+              </a>
+              <a
+                href="/sitemap.xml"
+                className="hover:text-neutral-900 dark:hover:text-neutral-100"
+              >
+                Sitemap
+              </a>
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {vendorHubs.map((hub) => {
+              const isCurrent = initialVendor === hub.vendor;
+              return (
+                <Link
+                  key={hub.slug}
+                  href={hub.path}
+                  translate="no"
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                    isCurrent
+                      ? "bg-blue-600/16 text-blue-900 ring-1 ring-blue-600/35 dark:bg-blue-500/24 dark:text-blue-100 dark:ring-blue-400/45"
+                      : "bg-black/[0.04] text-neutral-600 ring-1 ring-black/[0.06] hover:bg-black/[0.08] hover:text-neutral-900 dark:bg-white/[0.05] dark:text-neutral-300 dark:ring-white/[0.08] dark:hover:bg-white/[0.1] dark:hover:text-white"
+                  }`}
+                >
+                  {hub.vendor}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </footer>
 
       {/* Sources Status Drawer / Modal */}
       {sourcesOpen && (

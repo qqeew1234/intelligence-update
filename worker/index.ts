@@ -11,6 +11,13 @@ function getScheduledTarget(utcMinutes: number): { domain: Domain; track: Track 
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/") {
+      return Response.redirect(new URL("/ai", url), 308);
+    }
+    if (url.pathname === "/hardware") {
+      return Response.redirect(new URL("/compute", url), 308);
+    }
     return handler.fetch(request, env, ctx);
   },
 

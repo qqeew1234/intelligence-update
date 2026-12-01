@@ -1,11 +1,39 @@
 import type { Metadata } from "next";
+import { OG_IMAGE_ALT, OG_IMAGE_PATH, SITE_NAME, SITE_URL } from "@/lib/seo";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://pulse.yunyun.page"),
-  title: "Pulse",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_NAME,
   description:
     "Signal-first tracker for official AI & Compute releases, SDK updates, and Gemini-evaluated industry signals.",
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    title: "Pulse — Real-time AI & Compute Release Tracker",
+    description:
+      "Signal-first tracker for official AI & Compute releases, SDK updates, and Gemini-evaluated industry signals.",
+    images: [
+      {
+        url: OG_IMAGE_PATH,
+        width: 1200,
+        height: 630,
+        alt: OG_IMAGE_ALT,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Pulse — Real-time AI & Compute Release Tracker",
+    description:
+      "Signal-first tracker for official AI & Compute releases, SDK updates, and Gemini-evaluated industry signals.",
+    images: [OG_IMAGE_PATH],
+  },
   icons: {
     icon: [
       {
@@ -37,6 +65,18 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#f5f5f7" />
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title="Pulse · AI RSS Feed"
+          href="/ai/rss.xml"
+        />
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title="Pulse · Compute RSS Feed"
+          href="/compute/rss.xml"
+        />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="matte-canvas min-h-screen text-neutral-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900 dark:text-neutral-100 dark:selection:bg-indigo-400/25 dark:selection:text-indigo-100">
