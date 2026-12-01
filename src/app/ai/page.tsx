@@ -6,7 +6,7 @@ import { readStore } from "@/lib/storage";
 import { getRumorEvaluatorInfo } from "@/lib/summarizer";
 
 export const metadata: Metadata = {
-  title: "Pulse AI — Official AI Releases & Signals",
+  title: "Pulse · AI",
   description:
     "Signal-first tracker for official AI releases, SDK updates, and Gemini-evaluated industry signals.",
 };

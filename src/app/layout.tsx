@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://pulse.yunyun.page"),
-  title: "Pulse — Official AI & Compute Releases & Signals",
+  title: "Pulse",
   description:
     "Signal-first tracker for official AI & Compute releases, SDK updates, and Gemini-evaluated industry signals.",
   icons: {
