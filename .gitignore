@@ -27,8 +27,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local runtime data (optional to ignore or track; keep store.json local by default)
+# local runtime data
 /data/store.json
+/data/store-hardware.json
 /dist/
 .vinext/
 .wrangler/

@@ -666,15 +666,20 @@ export function UpdateFeedClient({
               <span>Auto-sync every 30m · Auto-refresh every 5m</span>
             </span>
           </div>
-          <span key={`${activeTrack}-${filteredUpdates.length}-${activeTotal}`}>
+          <span key={`${activeTrack}-${visibleUpdates.length}-${filteredUpdates.length}-${activeTotal}`}>
             Showing{" "}
             <strong translate="no" className="font-semibold text-neutral-900 dark:text-neutral-100">
-              {filteredUpdates.length}
+              {visibleUpdates.length}
             </strong>{" "}
             of{" "}
             <span translate="no" className="font-medium text-neutral-700 dark:text-neutral-300">
-              {activeTotal}
-            </span>
+              {filteredUpdates.length}
+            </span>{" "}matching
+            {filteredUpdates.length !== activeTotal && (
+              <span translate="no" className="text-neutral-400 dark:text-neutral-500">
+                {" "}({activeTotal} in feed)
+              </span>
+            )}
           </span>
         </div>
       </header>
