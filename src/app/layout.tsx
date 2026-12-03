@@ -36,21 +36,22 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
+      { url: "/pulse.svg?v=6", type: "image/svg+xml", sizes: "any" },
       {
-        url: "/favicon-light.png?v=5",
+        url: "/favicon-light.png?v=6",
         media: "(prefers-color-scheme: light)",
         type: "image/png",
         sizes: "192x192",
       },
       {
-        url: "/favicon-dark.png?v=5",
+        url: "/favicon-dark.png?v=6",
         media: "(prefers-color-scheme: dark)",
         type: "image/png",
         sizes: "192x192",
       },
-      { url: "/favicon.ico?v=5", sizes: "any" },
+      { url: "/favicon.ico?v=6", sizes: "any" },
     ],
-    apple: [{ url: "/apple-touch-icon.png?v=5", sizes: "180x180", type: "image/png" }],
+    apple: [{ url: "/apple-touch-icon.png?v=6", sizes: "180x180", type: "image/png" }],
   },
 };
 

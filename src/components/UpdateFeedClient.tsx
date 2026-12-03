@@ -537,14 +537,14 @@ export function UpdateFeedClient({
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <img
-                src="/logo-light.png?v=5"
+                src="/pulse.svg?v=6"
                 alt="Pulse"
                 width={36}
                 height={36}
                 className="h-8 w-8 shrink-0 rounded-lg shadow-xs dark:hidden sm:h-9 sm:w-9"
               />
               <img
-                src="/logo-dark.png?v=5"
+                src="/pulse.svg?v=6"
                 alt="Pulse"
                 width={36}
                 height={36}
