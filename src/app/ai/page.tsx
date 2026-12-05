@@ -6,6 +6,7 @@ import {
   buildWebsiteJsonLd,
   OG_IMAGE_ALT,
   OG_IMAGE_PATH,
+  selectJsonLdItems,
   serializeJsonLd,
 } from "@/lib/seo";
 import { getSourcesByDomain } from "@/lib/sources";
@@ -47,7 +48,7 @@ export default async function AiPage() {
       name: PAGE_TITLE,
       description: PAGE_DESCRIPTION,
       path: "/ai",
-      items: store.updates,
+      items: selectJsonLdItems(store.updates),
     }),
   ]);
 

@@ -138,19 +138,10 @@ export function sanitizeSummaryLines(lines: string[], maxLines = 3): string[] {
 }
 
 /**
- * Detect the previously generated generic Developer Note templates.
+ * Re-exported from `./devimpact` so server callers keep importing text helpers
+ * from a single module. The implementation lives in a client-safe file.
  */
-export function isGenericDevImpact(text?: string | null): boolean {
-  if (!text) return false;
-  const normalized = compactWhitespace(text).toLowerCase();
-  return (
-    normalized ===
-      "check model specifications, pricing, or api documentation updates." ||
-    /^review .+ release notes for (?:sdk, cli, or workflow changes|driver, kernel, or inference runtime compatibility)\.$/.test(
-      normalized
-    )
-  );
-}
+export { isGenericDevImpact } from "./devimpact";
 
 /**
  * Compute a short SHA-256 hex digest for diff detection.

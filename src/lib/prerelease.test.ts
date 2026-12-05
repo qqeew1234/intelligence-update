@@ -32,3 +32,14 @@ test("version suffixes and nightly labels are detected", () => {
   assert.equal(isPrereleaseVersion("Codex CLI 0.14.0-alpha.9"), true);
   assert.equal(isPrereleaseVersion("Gemini CLI nightly"), true);
 });
+
+test("release candidates glued to the version are detected", () => {
+  assert.equal(isPrereleaseVersion("v1.4.0rc4"), true);
+  assert.equal(isPrereleaseVersion("v1.4.0rc2.post1: [TRTLLM-17383] fix"), true);
+  assert.equal(isPrereleaseVersion("TensorRT-LLM 1.2.3rc1"), true);
+});
+
+test("words that merely contain rc are not treated as release candidates", () => {
+  assert.equal(isPrereleaseVersion("src4 refactor"), false);
+  assert.equal(isPrereleaseVersion("Force 4 release"), false);
+});

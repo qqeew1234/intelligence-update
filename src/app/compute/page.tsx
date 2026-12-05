@@ -6,6 +6,7 @@ import {
   buildWebsiteJsonLd,
   OG_IMAGE_ALT,
   OG_IMAGE_PATH,
+  selectJsonLdItems,
   serializeJsonLd,
 } from "@/lib/seo";
 import { getSourcesByDomain } from "@/lib/sources";
@@ -50,7 +51,7 @@ export default async function ComputePage() {
       name: PAGE_TITLE,
       description: PAGE_DESCRIPTION,
       path: "/compute",
-      items: store.updates,
+      items: selectJsonLdItems(store.updates),
     }),
   ]);
 

@@ -5,7 +5,7 @@ const PRERELEASE_KEYWORD =
 const PRERELEASE_VERSION =
   /(?:^|[^a-z0-9])v?\d+(?:\.\d+){0,3}[-_.](?:alpha|beta|rc|pre|preview|nightly|canary|snapshot|dev)(?:[.\-]?\d+)*\b/i;
 const DEV_BUILD = /\bdev[.\-]\d{4,}\b/i;
-const RC_VERSION = /\brc[.\-]?\d+\b/i;
+const RC_VERSION = /(?:\b|[0-9])rc[.\-]?\d+\b/i;
 
 /**
  * Detect release-note titles that describe a pre-release build.
@@ -22,6 +22,13 @@ export function isPrereleaseVersion(title: string, extra?: string): boolean {
   );
 }
 
-export function isPrereleaseItem(item: Pick<UpdateItem, "isPrerelease" | "title">): boolean {
-  return item.isPrerelease ?? isPrereleaseVersion(item.title);
+/**
+ * Stored `isPrerelease` is only trusted when true: the classifier improves over
+ * time, so an older `false` must not pin a pre-release into the stable feed.
+ */
+export function isPrereleaseItem(
+  item: Pick<UpdateItem, "isPrerelease" | "title"> & { headline?: string }
+): boolean {
+  if (item.isPrerelease) return true;
+  return isPrereleaseVersion(item.title, item.headline);
 }

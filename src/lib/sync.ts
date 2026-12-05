@@ -1,6 +1,6 @@
 import { collectFromSource } from "./collectors";
 import { getSourcesByDomain } from "./sources";
-import { readStore, writeStore } from "./storage";
+import { readStore, writeStore, acquireSyncLock, releaseSyncLock } from "./storage";
 import {
   buildOfficialItem,
   evaluateRumorBatch,
@@ -108,7 +108,24 @@ function buildRecentRumorContext(
     }));
 }
 
+/**
+ * Acquire the per-domain sync lock, then run one sync pass.
+ * Throwing here is intentional: the cron handler logs and skips the tick.
+ */
 export async function runSync(options: RunSyncOptions = {}): Promise<SyncResult> {
+  const domain = options.domain ?? "ai";
+  const acquired = await acquireSyncLock(domain);
+  if (!acquired) {
+    throw new Error(`[sync:${domain}] another sync is already in progress`);
+  }
+  try {
+    return await runSyncInternal(options);
+  } finally {
+    await releaseSyncLock(domain);
+  }
+}
+
+async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult> {
   const {
     domain = "ai",
     track = "all",

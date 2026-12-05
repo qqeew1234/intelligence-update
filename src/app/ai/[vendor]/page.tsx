@@ -7,6 +7,7 @@ import {
   findVendorHubBySlug,
   OG_IMAGE_ALT,
   OG_IMAGE_PATH,
+  selectJsonLdItems,
   serializeJsonLd,
 } from "@/lib/seo";
 import { getSourcesByDomain } from "@/lib/sources";
@@ -68,7 +69,7 @@ export default async function AiVendorPage({ params }: VendorPageProps) {
       name: `${hub.vendor} Updates · Pulse`,
       description: hub.description,
       path: hub.path,
-      items: vendorUpdates,
+      items: selectJsonLdItems(vendorUpdates),
       breadcrumbs: [
         { name: "AI", path: "/ai" },
         { name: hub.vendor, path: hub.path },

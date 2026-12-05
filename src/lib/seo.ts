@@ -1,68 +1,40 @@
 import { getSourcesByDomain } from "./sources";
+import { isPrereleaseItem } from "./prerelease";
+import {
+  buildVendorHubs,
+  findVendorHub,
+  getDomainRoutePrefix,
+  slugifyVendor,
+  type VendorHubInfo,
+} from "./vendors";
 import type { Domain, UpdateItem } from "./types";
+
+export { buildVendorHubs, findVendorHub, getDomainRoutePrefix, slugifyVendor };
+export type { VendorHubInfo };
 
 export const SITE_URL = "https://pulse.yunyun.page";
 export const SITE_NAME = "Pulse";
 export const OG_IMAGE_PATH = "/og-image.png?v=1";
 export const OG_IMAGE_ALT = "Pulse — Real-time AI & Compute Release Tracker";
 
-export interface VendorHubInfo {
-  vendor: string;
-  slug: string;
-  domain: Domain;
-  routePrefix: "/ai" | "/compute";
-  path: string;
-  sourceNames: string[];
-  description: string;
-}
+export const JSON_LD_ITEM_LIMIT = 20;
 
-export function slugifyVendor(vendor: string): string {
-  return vendor
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-export function getDomainRoutePrefix(domain: Domain): "/ai" | "/compute" {
-  return domain === "hardware" ? "/compute" : "/ai";
+/**
+ * The items the default (Official, pre-releases hidden) feed actually shows.
+ * JSON-LD is built from this list so structured data matches the visible DOM.
+ */
+export function selectJsonLdItems(updates: readonly UpdateItem[]): UpdateItem[] {
+  return updates
+    .filter((item) => item.track === "official" && !isPrereleaseItem(item))
+    .slice(0, JSON_LD_ITEM_LIMIT);
 }
 
 export function getOfficialVendorHubs(domain: Domain): VendorHubInfo[] {
-  const sources = getSourcesByDomain(domain).filter(
-    (s) => s.enabled && s.track === "official"
-  );
-  const routePrefix = getDomainRoutePrefix(domain);
-  const grouped = new Map<string, string[]>();
-
-  for (const src of sources) {
-    const existing = grouped.get(src.vendor);
-    if (existing) {
-      existing.push(src.name);
-    } else {
-      grouped.set(src.vendor, [src.name]);
-    }
-  }
-
-  const domainLabel = domain === "hardware" ? "Compute & AI silicon" : "AI";
-
-  return Array.from(grouped.entries()).map(([vendor, sourceNames]) => {
-    const slug = slugifyVendor(vendor);
-    const sourceList = sourceNames.join(", ");
-    return {
-      vendor,
-      slug,
-      domain,
-      routePrefix,
-      path: `${routePrefix}/${slug}`,
-      sourceNames,
-      description: `Official ${vendor} ${domainLabel} releases, SDK updates, and changelogs (${sourceList}) tracked in real time on Pulse.`,
-    };
-  });
+  return buildVendorHubs(getSourcesByDomain(domain), domain);
 }
 
 export function findVendorHubBySlug(domain: Domain, slug: string): VendorHubInfo | null {
-  const normalized = slug.trim().toLowerCase();
-  return getOfficialVendorHubs(domain).find((hub) => hub.slug === normalized) ?? null;
+  return findVendorHub(getSourcesByDomain(domain), domain, slug);
 }
 
 export function buildWebsiteJsonLd() {
@@ -89,7 +61,7 @@ export function buildCollectionJsonLd(params: {
   breadcrumbs?: BreadcrumbEntry[];
 }) {
   const fullUrl = `${SITE_URL}${params.path}`;
-  const listItems = params.items.slice(0, 20).map((item, idx) => ({
+  const listItems = params.items.slice(0, JSON_LD_ITEM_LIMIT).map((item, idx) => ({
     "@type": "ListItem",
     position: idx + 1,
     url: item.url,

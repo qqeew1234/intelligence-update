@@ -23,7 +23,9 @@ import {
   User,
   X,
 } from "lucide-react";
-import { getOfficialVendorHubs } from "@/lib/seo";
+import { buildVendorHubs } from "@/lib/vendors";
+import { isGenericDevImpact } from "@/lib/devimpact";
+import { filterUpdates } from "@/lib/filter";
 import { isPrereleaseItem } from "@/lib/prerelease";
 import { FeedTime, useLocalizedAbsoluteTime } from "./FeedTime";
 import type {
@@ -177,16 +179,6 @@ function formatRelativeTime(iso: string | null, nowMs: number): string {
   });
 }
 
-function isGenericDevNote(text: string): boolean {
-  const normalized = text.trim().toLowerCase();
-  return (
-    normalized === "check model specifications, pricing, or api documentation updates." ||
-    /^review .+ release notes for (?:sdk, cli, or workflow changes|driver, kernel, or inference runtime compatibility)\.$/.test(
-      normalized
-    )
-  );
-}
-
 export function UpdateFeedClient({
   domain = "ai",
   initialVendor,
@@ -197,7 +189,7 @@ export function UpdateFeedClient({
   evaluator: initialEvaluator,
   initialBuildId,
 }: UpdateFeedClientProps) {
-  const vendorHubs = useMemo(() => getOfficialVendorHubs(domain), [domain]);
+  const vendorHubs = useMemo(() => buildVendorHubs(sources, domain), [sources, domain]);
   const subscriptionsKey =
     domain === "hardware" ? SUBSCRIPTIONS_KEY_HARDWARE : SUBSCRIPTIONS_KEY_AI;
   const defaultPinned =
@@ -352,7 +344,7 @@ export function UpdateFeedClient({
     isPollingRef.current = true;
     try {
       const apiDomain = domain === "hardware" ? "compute" : "ai";
-      const res = await fetch(`/api/updates?domain=${apiDomain}`, { cache: "no-store" });
+      const res = await fetch(`/api/updates?domain=${apiDomain}`);
       if (!res.ok) return;
       const data = (await res.json()) as {
         updates?: UpdateItem[];
@@ -476,64 +468,18 @@ export function UpdateFeedClient({
     activeTrack === "official" ? setSelectedOfficialVendor : setSelectedRumorVendor;
 
   const filteredUpdates = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     const base = activeTrack === "official" ? visibleOfficialItems : rumorItems;
 
-    return base.filter((item) => {
-      if (activeTrack === "official") {
-        if (audienceFilter !== "all" && !item.audiences.includes(audienceFilter)) {
-          return false;
-        }
-        if (majorOnly && item.importance !== "major") {
-          return false;
-        }
-        if (subscribedOnly && !pinnedVendors.includes(item.vendor)) {
-          return false;
-        }
-        if (selectedOfficialVendor !== "all" && item.vendor !== selectedOfficialVendor) {
-          return false;
-        }
-      } else {
-        const cred = item.rumor?.credibility ?? "unverified";
-        if (credibilityFilter === "high" && cred !== "high") return false;
-        if (credibilityFilter === "medium_plus" && cred !== "high" && cred !== "medium") {
-          return false;
-        }
-        if (
-          credibilityFilter === "unverified_low" &&
-          cred !== "unverified" &&
-          cred !== "low"
-        ) {
-          return false;
-        }
-        if (rumorTypeFilter !== "all" && item.rumor?.rumorType !== rumorTypeFilter) {
-          return false;
-        }
-        if (selectedRumorVendor !== "all" && item.vendor !== selectedRumorVendor) {
-          return false;
-        }
-      }
-
-      if (q) {
-        const haystack = [
-          item.title,
-          item.headline,
-          item.vendor,
-          item.sourceName,
-          ...item.summary,
-          item.devImpact ?? "",
-          item.rumor?.claim ?? "",
-          item.rumor?.impact ?? "",
-          item.rumor?.evidenceSummary ?? "",
-          item.rumor?.caveat ?? "",
-          ...(item.corroboratingSources?.map((s) => `${s.sourceName} ${s.title}`) ?? []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-
-      return true;
+    return filterUpdates(base, {
+      track: activeTrack,
+      audience: activeTrack === "official" ? audienceFilter : "all",
+      importance: activeTrack === "official" && majorOnly ? "major" : "all",
+      credibility: activeTrack === "rumor" ? credibilityFilter : "all",
+      vendor: selectedVendor,
+      query: searchQuery,
+      subscribedOnly: activeTrack === "official" && subscribedOnly,
+      pinnedVendors,
+      rumorType: activeTrack === "rumor" ? rumorTypeFilter : "all",
     });
   }, [
     activeTrack,
@@ -543,10 +489,9 @@ export function UpdateFeedClient({
     majorOnly,
     subscribedOnly,
     pinnedVendors,
-    selectedOfficialVendor,
+    selectedVendor,
     credibilityFilter,
     rumorTypeFilter,
-    selectedRumorVendor,
     searchQuery,
   ]);
 
@@ -1434,7 +1379,7 @@ export function UpdateFeedClient({
                     </ul>
                   )}
 
-                  {item.devImpact && !isGenericDevNote(item.devImpact) && (
+                  {item.devImpact && !isGenericDevImpact(item.devImpact) && (
                     <div className="glass-inset mt-3 rounded-2xl px-3 py-2 text-xs text-neutral-600 dark:text-neutral-300">
                       <span className="font-semibold text-neutral-900 dark:text-neutral-100">
                         Developer Note:{" "}

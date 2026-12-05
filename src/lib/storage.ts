@@ -11,8 +11,12 @@ function getLocalStoreFilename(domain: Domain): string {
 
 interface KvNamespaceLike {
   get(key: string, type: "json"): Promise<unknown>;
-  put(key: string, value: string): Promise<void>;
+  get(key: string, type: "text"): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
 }
+
+const SYNC_LOCK_TTL_MS = 15 * 60 * 1000;
 
 const DEFAULT_STORE: StoreData = {
   lastSyncedAt: null,
@@ -85,4 +89,34 @@ export async function writeStore(data: StoreData, domain: Domain = "ai"): Promis
   const tempPath = `${storePath}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(tempPath, JSON.stringify(data, null, 2), "utf-8");
   await rename(tempPath, storePath);
+}
+
+/**
+ * Best-effort cross-instance sync guard.
+ *
+ * KV `get` + `put` is not atomic, so this narrows the window in which a cron
+ * run and a manual `npm run sync` can both read-modify-write the same store.
+ * The TTL ensures a crashed run cannot wedge the lock forever.
+ */
+export async function acquireSyncLock(
+  domain: Domain = "ai",
+  ttlMs = SYNC_LOCK_TTL_MS
+): Promise<boolean> {
+  const kv = await getKvBinding();
+  if (!kv) return true;
+
+  const key = `sync:lock:${domain}`;
+  const existing = await kv.get(key, "text");
+  if (existing) return false;
+
+  await kv.put(key, new Date().toISOString(), {
+    expirationTtl: Math.max(60, Math.ceil(ttlMs / 1000)),
+  });
+  return true;
+}
+
+export async function releaseSyncLock(domain: Domain = "ai"): Promise<void> {
+  const kv = await getKvBinding();
+  if (!kv) return;
+  await kv.delete(`sync:lock:${domain}`);
 }
