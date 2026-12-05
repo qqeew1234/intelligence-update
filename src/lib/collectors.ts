@@ -185,10 +185,11 @@ interface OpenRouterModel {
   };
 }
 
-function formatPricePerMillion(perToken?: string): string {
+export function formatPricePerMillion(perToken?: string): string {
   if (!perToken) return "TBD";
   const num = Number.parseFloat(perToken);
   if (!Number.isFinite(num)) return "TBD";
+  if (num < 0) return "Dynamic (auto-routed)";
   if (num === 0) return "Free ($0)";
   const perMillion = num * 1_000_000;
   return `$${perMillion < 0.01 ? perMillion.toFixed(4) : perMillion.toFixed(2)}/1M`;

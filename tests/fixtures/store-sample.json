@@ -1,0 +1,47 @@
+{
+  "lastSyncedAt": "2026-12-04T12:00:00.000Z",
+  "updates": [
+    {
+      "id": "stable-1",
+      "domain": "ai",
+      "track": "official",
+      "sourceId": "llama-cpp",
+      "sourceName": "llama.cpp",
+      "vendor": "llama.cpp",
+      "title": "llama.cpp b12974",
+      "headline": "llama.cpp b12974",
+      "summary": [
+        "What's Changed",
+        "Fix long-running inference requests when the context window is nearly full",
+        "Co-authored-by: Jane Doe <jane@example.com>"
+      ],
+      "importance": "minor",
+      "audiences": ["developer"],
+      "category": "bugfix",
+      "devImpact": "Check model specifications, pricing, or API documentation updates.",
+      "url": "https://github.com/example/example/releases/tag/b12974",
+      "publishedAt": "2026-12-04T10:00:00.000Z",
+      "collectedAt": "2026-12-04T12:00:00.000Z",
+      "evaluatedBy": "rule"
+    },
+    {
+      "id": "pre-1",
+      "domain": "ai",
+      "track": "official",
+      "sourceId": "openai-codex",
+      "sourceName": "OpenAI Codex CLI",
+      "vendor": "OpenAI",
+      "title": "Codex CLI 0.14.0-alpha.9",
+      "headline": "Codex CLI 0.14.0-alpha.9",
+      "summary": ["Updated dependencies [b039b9a]"],
+      "importance": "major",
+      "audiences": ["developer"],
+      "category": "coding_tool",
+      "devImpact": "Review OpenAI Codex CLI release notes for SDK, CLI, or workflow changes.",
+      "url": "https://github.com/example/example/releases/tag/alpha.9",
+      "publishedAt": "2026-12-04T11:00:00.000Z",
+      "collectedAt": "2026-12-04T12:00:00.000Z",
+      "evaluatedBy": "rule"
+    }
+  ]
+}

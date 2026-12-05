@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { getEnvVar } from "./env";
-import { compactWhitespace } from "./text";
+import { compactWhitespace, sanitizeSummaryLines } from "./text";
+import { isPrereleaseVersion } from "./prerelease";
 import type {
   Audience,
   Category,
@@ -160,6 +161,7 @@ Tasks for each candidate:
    - vendor: Primary AI company or ecosystem ("OpenAI", "Anthropic", "Google", "xAI", "Meta", "DeepSeek", "Cursor", "NVIDIA", "Hugging Face", or "Industry").
    - headline: Rewrite into a crisp, neutral intelligence headline (max 90 chars, no clickbait).
    - summary: 2-3 tight, synthesized English bullet points capturing the concrete technical or product substance.
+   - Ignore release-note boilerplate (section headings, dependency bumps, Co-authored-by/Signed-off-by trailers, attestations, standalone URLs or emails); never repeat it in summary.
    - claim: 1 crisp sentence stating the core unconfirmed or emerging claim.
    - impact: 1 concise sentence explaining why this matters for AI builders, developers, or users if confirmed.
    - evidenceSummary: 1-2 sentences evaluating the actual evidence, artifacts, or corroboration present.
@@ -185,6 +187,7 @@ Tasks for each candidate:
    - category: Choose the best fit from "gpu_accelerator", "cpu_silicon", "memory_foundry", "local_ai_hw", "driver_runtime", "benchmark", "pricing", or "research".
    - headline: Rewrite into a crisp, neutral hardware intelligence headline (max 90 chars, no clickbait).
    - summary: 2-3 tight, synthesized English bullet points capturing specs, memory/bandwidth, TDP, process node, pricing, or local AI performance implications.
+   - Ignore release-note boilerplate (section headings, dependency bumps, Co-authored-by/Signed-off-by trailers, attestations, standalone URLs or emails); never repeat it in summary.
    - claim: 1 crisp sentence stating the core unconfirmed hardware/supply-chain/benchmark claim.
    - impact: 1 concise sentence explaining why this matters for AI compute, training/inference clusters, or local workstation builders.
    - evidenceSummary: 1-2 sentences evaluating the actual evidence (PCI IDs/driver commits, shipping manifests, die shots, benchmark logs, or industry reporting).
@@ -286,7 +289,6 @@ function classifyByRules(
   category: Category;
   headline: string;
   summary: string[];
-  devImpact?: string;
 } {
   const haystack = `${candidate.title}\n${candidate.rawText}`.toLowerCase();
 
@@ -356,45 +358,28 @@ function classifyByRules(
   const lines = candidate.rawText
     .split(/\n+/)
     .map((line) => compactWhitespace(line.replace(/^[-*•#]+\s*/, "")))
-    .filter((line) => line.length >= 12 && line.toLowerCase() !== candidate.title.toLowerCase());
+    .filter((line) => line.toLowerCase() !== candidate.title.toLowerCase());
 
-  const summary: string[] = [];
+  const rawSummary: string[] = [];
   if (source.type === "openrouter_models") {
     const ctxLine = lines.find((l) => l.startsWith("Context Length:"));
     const priceLine = lines.find((l) => l.startsWith("Pricing:"));
     const descLine = lines.find((l) => l.startsWith("Description:"));
-    if (ctxLine) summary.push(ctxLine.replace("Context Length:", "Context window:"));
-    if (priceLine) summary.push(priceLine);
+    if (ctxLine) rawSummary.push(ctxLine.replace("Context Length:", "Context window:"));
+    if (priceLine) rawSummary.push(priceLine);
     if (descLine) {
-      summary.push(descLine.replace("Description:", "").trim().slice(0, 180));
+      rawSummary.push(descLine.replace("Description:", "").trim());
     }
   } else {
-    for (const line of lines) {
-      if (summary.length >= 3) break;
-      const truncated = line.length > 180 ? `${line.slice(0, 177)}...` : line;
-      if (!summary.includes(truncated)) summary.push(truncated);
-    }
+    rawSummary.push(...lines);
   }
-
-  if (summary.length === 0) {
-    summary.push(`Published on the official ${source.name} channel.`);
-  }
-
-  const devImpact = audiences.has("developer")
-    ? source.domain === "hardware"
-      ? `Review ${source.name} release notes for driver, kernel, or inference runtime compatibility.`
-      : source.defaultCategory === "coding_tool"
-      ? `Review ${source.name} release notes for SDK, CLI, or workflow changes.`
-      : "Check model specifications, pricing, or API documentation updates."
-    : undefined;
 
   return {
     importance,
     audiences: Array.from(audiences),
     category,
     headline: candidate.title,
-    summary,
-    devImpact,
+    summary: sanitizeSummaryLines(rawSummary, 3),
   };
 }
 
@@ -433,6 +418,7 @@ function inferVendorFromText(source: SourceConfig, text: string): string {
 export function buildOfficialItem(source: SourceConfig, candidate: RawCandidate): UpdateItem {
   const nowIso = new Date().toISOString();
   const base = classifyByRules(source, candidate);
+  const isPrerelease = isPrereleaseVersion(candidate.title);
 
   return {
     id: candidate.externalId,
@@ -444,10 +430,10 @@ export function buildOfficialItem(source: SourceConfig, candidate: RawCandidate)
     title: candidate.title,
     headline: base.headline,
     summary: base.summary,
-    importance: base.importance,
+    importance: isPrerelease ? "patch" : base.importance,
     audiences: base.audiences,
     category: base.category,
-    devImpact: base.devImpact,
+    isPrerelease,
     url: candidate.url,
     publishedAt: candidate.publishedAt,
     collectedAt: nowIso,
@@ -685,10 +671,11 @@ export async function evaluateRumorBatch(
       }
 
       const fallbackRumor = fallbackItem.rumor!;
-      const summary =
+      const geminiSummary =
         Array.isArray(gem.summary) && gem.summary.length > 0
-          ? gem.summary.map((s) => compactWhitespace(String(s))).filter(Boolean).slice(0, 3)
-          : fallbackItem.summary;
+          ? sanitizeSummaryLines(gem.summary.map((s) => compactWhitespace(String(s))), 3)
+          : [];
+      const summary = geminiSummary.length > 0 ? geminiSummary : fallbackItem.summary;
 
       const rumor: RumorEvaluation = {
         credibility: normalizeCredibility(gem.credibility, fallbackRumor.credibility),

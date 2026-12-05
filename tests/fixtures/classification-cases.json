@@ -1,0 +1,14 @@
+[
+  { "title": "v0.40.21-rc0", "prerelease": true },
+  { "title": "Codex CLI 0.14.0-alpha.9", "prerelease": true },
+  { "title": "Gemini CLI nightly build", "prerelease": true },
+  { "title": "1.0.0-preview.2", "prerelease": true },
+  { "title": "Release candidate 3", "prerelease": true },
+  { "title": "dev.12345", "prerelease": true },
+  { "title": "llama.cpp b12974", "prerelease": false },
+  { "title": "AlphaFold 3", "prerelease": false },
+  { "title": "Dev Day 2025", "prerelease": false },
+  { "title": "Pre-training data pipeline", "prerelease": false },
+  { "title": "Release v1.2.3", "prerelease": false },
+  { "title": "GPT-5.2", "prerelease": false }
+]

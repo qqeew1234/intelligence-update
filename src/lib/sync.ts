@@ -8,6 +8,7 @@ import {
   type ExistingRumorContext,
 } from "./summarizer";
 import { canonicalizeUrl } from "./text";
+import { normalizeStoredOfficialItem, selectOfficialItemsForStorage } from "./releases";
 import type {
   CorroboratingSource,
   Domain,
@@ -397,13 +398,14 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncResult>
     }
   }
 
-  const allItems = Array.from(existingById.values()).sort(
-    (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-  );
+  const allItems = Array.from(existingById.values())
+    .map((item) => normalizeStoredOfficialItem(item))
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
-  const officialUpdates = allItems
-    .filter((u) => u.track === "official")
-    .slice(0, MAX_OFFICIAL_ITEMS);
+  const officialUpdates = selectOfficialItemsForStorage(
+    allItems.filter((u) => u.track === "official"),
+    MAX_OFFICIAL_ITEMS
+  );
   const rumorUpdates = allItems.filter((u) => u.track === "rumor").slice(0, MAX_RUMOR_ITEMS);
 
   store.lastSyncedAt = syncedAt;

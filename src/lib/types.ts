@@ -103,6 +103,7 @@ export interface UpdateItem {
   audiences: Audience[];
   category: Category;
   devImpact?: string;
+  isPrerelease?: boolean;
   rumor?: RumorEvaluation;
   corroboratingSources?: CorroboratingSource[];
   url: string;

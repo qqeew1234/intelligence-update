@@ -60,6 +60,98 @@ export function compactWhitespace(input: string): string {
   return input.replace(/\s+/g, " ").trim();
 }
 
+const SUMMARY_HEADINGS = new Set([
+  "what's changed",
+  "whats changed",
+  "patch changes",
+  "changes",
+  "full changelog",
+  "new contributors",
+  "contributors",
+]);
+
+const BOILERPLATE_PREFIX =
+  /^(?:co-authored-by|signed-off-by|reviewed-by|acked-by|tested-by|reported-by|assisted-by|attestations?)\s*:/i;
+
+/**
+ * Truncate at a word boundary and append an ellipsis without exceeding maxChars.
+ */
+export function truncateAtWord(input: string, maxChars = 180): string {
+  const text = compactWhitespace(input);
+  if (text.length <= maxChars) return text;
+  const slice = text.slice(0, Math.max(1, maxChars - 1));
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxChars * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,;:.!?-]+$/, "")}…`;
+}
+
+/**
+ * Clean a single release-note line, dropping boilerplate, trailers, URLs, and emails.
+ */
+export function cleanSummaryLine(line: string): string | null {
+  let text = compactWhitespace(line.replace(/^[\s>*#•\-–—]+/, ""));
+  if (!text) return null;
+
+  const normalized = text.toLowerCase();
+  if (SUMMARY_HEADINGS.has(normalized)) return null;
+  if (BOILERPLATE_PREFIX.test(text)) return null;
+  if (/^updated?\s+dependencies?\b/i.test(text)) return null;
+  if (/^(?:fixes|closes)\s+#\d+/i.test(text)) return null;
+  if (/^https?:\/\/\S+$/i.test(text)) return null;
+  if (/^<!--/.test(text)) return null;
+  if (/^-{3,}$/.test(text)) return null;
+  if (/^published on the official .+ channel\.?$/i.test(text)) return null;
+
+  text = text
+    .replace(/\s+by\s+@[\w-]+\s+in\s+https?:\/\/\S+/gi, "")
+    .replace(
+      /\b(?:co-authored-by|signed-off-by|reviewed-by|acked-by|tested-by|reported-by|assisted-by)\s*:.*$/gi,
+      ""
+    )
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "")
+    .replace(/\s*\[\s*[0-9a-f]{7,40}\s*\]/gi, "");
+
+  text = compactWhitespace(text);
+  if (text.length < 12) return null;
+  return truncateAtWord(text, 180);
+}
+
+/**
+ * Clean and deduplicate summary lines for compact display.
+ */
+export function sanitizeSummaryLines(lines: string[], maxLines = 3): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (const line of lines) {
+    const cleaned = cleanSummaryLine(line);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= maxLines) break;
+  }
+
+  return result;
+}
+
+/**
+ * Detect the previously generated generic Developer Note templates.
+ */
+export function isGenericDevImpact(text?: string | null): boolean {
+  if (!text) return false;
+  const normalized = compactWhitespace(text).toLowerCase();
+  return (
+    normalized ===
+      "check model specifications, pricing, or api documentation updates." ||
+    /^review .+ release notes for (?:sdk, cli, or workflow changes|driver, kernel, or inference runtime compatibility)\.$/.test(
+      normalized
+    )
+  );
+}
+
 /**
  * Compute a short SHA-256 hex digest for diff detection.
  */
