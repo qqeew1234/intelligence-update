@@ -31,5 +31,12 @@ test("zero pricing is free and regular pricing is formatted per million tokens",
 
 test("missing or invalid pricing falls back to TBD", () => {
   assert.equal(formatPricePerMillion(undefined), "TBD");
+  assert.equal(formatPricePerMillion(null), "TBD");
+  assert.equal(formatPricePerMillion(""), "TBD");
   assert.equal(formatPricePerMillion("not-a-number"), "TBD");
+});
+
+test("numeric zero is treated as free rather than missing", () => {
+  assert.equal(formatPricePerMillion(0), "Free ($0)");
+  assert.equal(formatPricePerMillion("0"), "Free ($0)");
 });

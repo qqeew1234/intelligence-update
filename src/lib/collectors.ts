@@ -185,9 +185,9 @@ interface OpenRouterModel {
   };
 }
 
-export function formatPricePerMillion(perToken?: string): string {
-  if (!perToken) return "TBD";
-  const num = Number.parseFloat(perToken);
+export function formatPricePerMillion(perToken?: string | number | null): string {
+  if (perToken === undefined || perToken === null || perToken === "") return "TBD";
+  const num = Number.parseFloat(String(perToken));
   if (!Number.isFinite(num)) return "TBD";
   if (num < 0) return "Dynamic (auto-routed)";
   if (num === 0) return "Free ($0)";
