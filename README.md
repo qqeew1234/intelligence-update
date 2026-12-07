@@ -17,7 +17,7 @@
     - Leaks, insider reporting, deep technical analysis, and community signals (`TestingCatalog`, `The Decoder`, `TechCrunch AI`, `The Verge AI`, `MIT Tech Review AI`, `Ars Technica`, `SemiAnalysis`, `Interconnects`, `Simon Willison`, `Hacker News AI`, `Lobste.rs AI`, `HF Daily Papers`)
 - **Cross-Source Deduplication & Corroboration**:
   - **Stage 1 (Canonical URL Matching)**: Strips tracking parameters and normalizes URLs so links shared across multiple feeds merge into `corroboratingSources` rather than creating duplicate cards.
-  - **Stage 2 (Gemini Semantic Clustering & Briefing Synthesis)**: Evaluates rumors in batches via `@google/genai` Interactions API (`gemini-3.5-flash-lite`, `store: false`), clusters overlapping stories across outlets (`duplicateOfId`), upgrades corroborated signals to `Multiple Reports`, and synthesizes each item into a neutral headline, summary bullets, `Core Claim`, `Why It Matters`, `Evidence / Basis`, and `Caveat / Unconfirmed`.
+  - **Stage 2 (OpenRouter Free Auto-Router Clustering & Briefing Synthesis)**: Evaluates rumors in batches via OpenRouter's free auto-router (`openrouter/free`, locked to zero-cost endpoints via `provider.max_price = 0`), clusters overlapping stories across outlets (`duplicateOfId`), upgrades corroborated signals to `Multiple Reports`, and synthesizes each item into a neutral headline, summary bullets, `Core Claim`, `Why It Matters`, `Evidence / Basis`, and `Caveat / Unconfirmed`. (Legacy `@google/genai` Gemini evaluation logic is preserved in `src/lib/summarizer.ts` in a disabled state.)
 - **Live Auto-Sync & Auto-Polling**:
   - Alternating Cloudflare Workers Cron Trigger (`*/30 * * * *`: `:00` for Official Updates, `:30` for Rumor Radar)
   - Client auto-polling every 5 minutes + on tab visibility return, with live relative timestamps
@@ -35,7 +35,7 @@
 # 1. Install dependencies
 npm install
 
-# 2. (Optional) Enable Gemini Rumor Radar synthesis locally
+# 2. (Optional) Enable OpenRouter free auto-router Rumor Radar synthesis locally
 cp .env.example .env.local
 
 # 3. Start local dev server (vinext + workerd)
@@ -49,10 +49,10 @@ npm run build
 npm run deploy
 ```
 
-To enable Gemini evaluation in production:
+To enable OpenRouter free auto-router evaluation in production:
 
 ```bash
-npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put OPENROUTER_API_KEY
 ```
 
 To test a manual CLI sync locally (`data/store.json`):

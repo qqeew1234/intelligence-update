@@ -6,16 +6,43 @@
   :root {
     color-scheme: light;
     --bg-canvas: #f5f5f7;
+    --surface: #ffffff;
+    --surface-official: #f8fafc;
+    --surface-rumor: #fffbf2;
+    --surface-inset: rgba(15, 23, 42, 0.045);
+    --border: rgba(15, 23, 42, 0.1);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --focus-ring: #2563eb;
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-raised: 0 8px 24px -12px rgba(15, 23, 42, 0.14);
+    --sticky-top: 0.75rem;
   }
 
   :root.dark {
     color-scheme: dark;
     --bg-canvas: #202124;
+    --surface: #292a2d;
+    --surface-official: #262b36;
+    --surface-rumor: #2b271f;
+    --surface-inset: rgba(255, 255, 255, 0.055);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --focus-ring: #93c5fd;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-raised: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+  }
+
+  html {
+    scroll-padding-top: calc(var(--sticky-top) + 4.25rem);
   }
 
   html,
   body {
     background-color: var(--bg-canvas);
+    font-family:
+      ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
     word-break: keep-all;
     overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
@@ -23,150 +50,64 @@
   }
 }
 
+/* Flat matte surfaces (redesign): blur retained only on modal / sticky bar. */
 .matte-canvas {
   background-color: var(--bg-canvas);
-  background-image:
-    radial-gradient(ellipse 60% 38% at 18% 22%, rgba(59, 130, 246, 0.07), transparent 70%),
-    radial-gradient(ellipse 55% 36% at 85% 30%, rgba(249, 115, 22, 0.06), transparent 70%);
 }
 
-.dark .matte-canvas {
-  background-image:
-    radial-gradient(ellipse 60% 38% at 18% 22%, rgba(59, 130, 246, 0.10), transparent 70%),
-    radial-gradient(ellipse 55% 36% at 85% 30%, rgba(249, 115, 22, 0.08), transparent 70%);
+.surface-dock {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-raised);
 }
 
-.glass-dock {
-  position: relative;
-  background:
-    linear-gradient(135deg, rgba(59, 130, 246, 0.09), rgba(168, 85, 247, 0.06) 50%, rgba(249, 115, 22, 0.09)),
-    rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid transparent;
-  box-shadow:
-    0 10px 30px -14px rgba(99, 70, 200, 0.18),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+.surface-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
 }
 
-.dark .glass-dock {
-  background:
-    linear-gradient(135deg, rgba(59, 130, 246, 0.20), rgba(139, 92, 246, 0.14) 50%, rgba(249, 115, 22, 0.18)),
-    rgba(33, 34, 42, 0.80);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  box-shadow:
-    0 14px 36px -14px rgba(0, 0, 0, 0.55),
-    0 0 40px -18px rgba(139, 92, 246, 0.45),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.09);
+.feed-card-official {
+  background-color: var(--surface-official);
+  border: 1px solid var(--border);
+  border-left: 3px solid #2563eb;
+  box-shadow: var(--shadow-card);
 }
 
-.glass-dock::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(
-    135deg,
-    rgba(96, 165, 250, 0.75),
-    rgba(168, 85, 247, 0.55) 50%,
-    rgba(251, 146, 60, 0.75)
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
+.dark .feed-card-official {
+  border-left-color: #60a5fa;
 }
 
-.glass-card {
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(0, 0, 0, 0.07);
-  box-shadow:
-    0 2px 12px -4px rgba(0, 0, 0, 0.05),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+.feed-card-rumor {
+  background-color: var(--surface-rumor);
+  border: 1px solid var(--border);
+  border-left: 3px solid #d97706;
+  box-shadow: var(--shadow-card);
 }
 
-.dark .glass-card {
-  background: rgba(41, 42, 45, 0.68);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow:
-    0 4px 16px -6px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+.dark .feed-card-rumor {
+  border-left-color: #f59e0b;
 }
 
-.glass-card-official {
-  background: rgba(246, 249, 255, 0.82);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(29, 78, 216, 0.2);
-  box-shadow:
-    0 2px 12px -4px rgba(30, 58, 138, 0.07),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+.inset-panel {
+  background-color: var(--surface-inset);
+  border: 1px solid var(--border);
 }
 
-.dark .glass-card-official {
-  background: rgba(38, 42, 51, 0.74);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(59, 130, 246, 0.22);
-  box-shadow:
-    0 4px 16px -6px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 0 rgba(147, 197, 253, 0.08);
+.surface-modal {
+  background-color: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 48px -16px rgba(15, 23, 42, 0.28);
 }
 
-.glass-card-rumor {
-  background: rgba(255, 252, 245, 0.82);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(217, 119, 6, 0.22);
-  box-shadow:
-    0 2px 12px -4px rgba(180, 83, 9, 0.06),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+.dark .surface-modal {
+  box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.65);
 }
 
-.dark .glass-card-rumor {
-  background: rgba(46, 43, 38, 0.72);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(245, 158, 11, 0.2);
-  box-shadow:
-    0 4px 16px -6px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 0 rgba(253, 230, 138, 0.07);
-}
-
-.glass-inset {
-  background: rgba(0, 0, 0, 0.035);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.dark .glass-inset {
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.glass-modal {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(0, 0, 0, 0.09);
-  box-shadow:
-    0 24px 48px -12px rgba(0, 0, 0, 0.18),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
-}
-
-.dark .glass-modal {
-  background: rgba(41, 42, 45, 0.9);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow:
-    0 24px 48px -12px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.09);
+.sticky-bar {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-raised);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -180,62 +121,8 @@
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .glass-dock,
-  .glass-card,
-  .glass-card-official,
-  .glass-card-rumor,
-  .glass-modal {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .glass-dock {
-    background: #f5f5f7;
-  }
-
-  .dark .glass-dock {
-    background: #202124;
-  }
-
-  .glass-card {
-    background: #ffffff;
-  }
-
-  .dark .glass-card {
-    background: #292a2d;
-  }
-
-  .glass-card-official {
-    background: #f6f9ff;
-  }
-
-  .dark .glass-card-official {
-    background: #262a33;
-  }
-
-  .glass-card-rumor {
-    background: #fffcf5;
-  }
-
-  .dark .glass-card-rumor {
-    background: #2e2b26;
-  }
-
-  .glass-modal {
-    background: #ffffff;
-  }
-
-  .dark .glass-modal {
-    background: #292a2d;
-  }
-}
-
+/* Single strong focus indicator — components must not replace it with translucent rings. */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-}
-
-.dark :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline-color: #93c5fd;
 }

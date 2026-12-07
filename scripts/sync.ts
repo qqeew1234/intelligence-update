@@ -10,6 +10,12 @@ function parseDomainArg(): Domain | "all" {
 }
 
 async function main() {
+  try {
+    process.loadEnvFile?.(".env.local");
+  } catch {
+    // Ignore when .env.local does not exist.
+  }
+
   const target = parseDomainArg();
   const domains: Domain[] = target === "all" ? ["ai", "hardware"] : [target];
   const evaluator = await getRumorEvaluatorInfo();
@@ -21,7 +27,7 @@ async function main() {
 
     const result = await runSync({
       domain,
-      useGemini: evaluator.mode === "gemini",
+      useLlm: evaluator.mode !== "rule",
     });
 
     console.log(`\nSource Sync Report (${domain}):`);
@@ -38,7 +44,7 @@ async function main() {
     );
 
     console.log(
-      `Completed ${domain} (${result.syncedAt}) — ${result.totalFetched} items checked, ${result.totalNew} new items saved (Gemini rumors evaluated: ${result.rumorsEvaluatedCount}${result.rumorModel ? ` via ${result.rumorModel}` : ""})`
+      `Completed ${domain} (${result.syncedAt}) — ${result.totalFetched} items checked, ${result.totalNew} new items saved (LLM rumors evaluated: ${result.rumorsEvaluatedCount}${result.rumorModel ? ` via ${result.rumorModel}` : ""})`
     );
   }
 }

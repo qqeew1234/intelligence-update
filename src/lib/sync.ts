@@ -27,7 +27,11 @@ export interface RunSyncOptions {
   limitPerSource?: number;
   officialLimit?: number;
   rumorLimit?: number;
+  maxLlmRumors?: number;
+  useLlm?: boolean;
+  /** @deprecated Use maxLlmRumors instead. */
   maxGeminiRumors?: number;
+  /** @deprecated Use useLlm instead. */
   useGemini?: boolean;
 }
 
@@ -132,9 +136,9 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
     limitPerSource,
     officialLimit = 5,
     rumorLimit = 2,
-    maxGeminiRumors = 24,
-    useGemini = true,
   } = options;
+  const maxLlmRumors = options.maxLlmRumors ?? options.maxGeminiRumors ?? 24;
+  const useLlm = options.useLlm ?? options.useGemini ?? true;
 
   const store = await readStore(domain);
   const syncedAt = new Date().toISOString();
@@ -285,23 +289,23 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
     totalNew++;
   }
 
-  // Sort newest rumors first so Gemini quota prioritizes the freshest signals.
+  // Sort newest rumors first so LLM quota prioritizes the freshest signals.
   newRumors.sort(
     (a, b) =>
       new Date(b.candidate.publishedAt).getTime() - new Date(a.candidate.publishedAt).getTime()
   );
 
   const evaluatorInfo = await getRumorEvaluatorInfo();
-  const canUseGemini = useGemini && evaluatorInfo.mode === "gemini";
+  const canUseLlm = useLlm && evaluatorInfo.mode !== "rule";
 
-  const geminiBudgetItems = newRumors.slice(0, maxGeminiRumors);
-  const overflowRumorItems = newRumors.slice(maxGeminiRumors);
+  const llmBudgetItems = newRumors.slice(0, maxLlmRumors);
+  const overflowRumorItems = newRumors.slice(maxLlmRumors);
   const recentRumorsContext = buildRecentRumorContext(existingById.values());
 
-  // Stage 2: Gemini synthesis + semantic cross-source clustering
+  // Stage 2: LLM synthesis + semantic cross-source clustering
   const primaryEval = await evaluateRumorBatch(
-    geminiBudgetItems,
-    canUseGemini,
+    llmBudgetItems,
+    canUseLlm,
     recentRumorsContext,
     domain
   );
@@ -332,12 +336,12 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
     }
   }
 
-  let rumorsEvaluatedCount = primaryEval.geminiEvaluatedCount;
+  let rumorsEvaluatedCount = primaryEval.llmEvaluatedCount;
   let rumorModel = primaryEval.modelUsed;
 
-  // If Gemini is enabled and budget remains, upgrade up to 12 older rule-evaluated rumors.
-  const remainingBudget = Math.max(0, maxGeminiRumors - geminiBudgetItems.length);
-  if (canUseGemini && remainingBudget > 0 && (track === "all" || track === "rumor")) {
+  // If LLM evaluation is enabled and budget remains, upgrade up to 12 older rule-evaluated rumors.
+  const remainingBudget = Math.max(0, maxLlmRumors - llmBudgetItems.length);
+  if (canUseLlm && remainingBudget > 0 && (track === "all" || track === "rumor")) {
     const sourceMap = new Map(domainSources.map((s) => [s.id, s]));
     const upgradeLimit = Math.min(MAX_UPGRADE_RUMORS_PER_SYNC, remainingBudget);
     const toUpgrade = Array.from(existingById.values())
@@ -409,7 +413,7 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
           }
         }
 
-        rumorsEvaluatedCount += upgraded.geminiEvaluatedCount;
+        rumorsEvaluatedCount += upgraded.llmEvaluatedCount;
         rumorModel = rumorModel ?? upgraded.modelUsed;
       }
     }

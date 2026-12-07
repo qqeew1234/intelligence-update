@@ -8,6 +8,7 @@ import type {
   CorroboratingSource,
   CredibilityLevel,
   Domain,
+  EvaluatorMode,
   EvidenceBasis,
   Importance,
   RawCandidate,
@@ -17,8 +18,32 @@ import type {
   UpdateItem,
 } from "./types";
 
+export const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
+export const DEFAULT_OPENROUTER_RUMOR_MODEL = "openrouter/free";
 export const DEFAULT_GEMINI_RUMOR_MODEL = "gemini-3.5-flash-lite";
+
+/**
+ * Legacy Gemini rumor evaluation path is intentionally disabled (not deleted) in favor of
+ * OpenRouter free-only auto-routing (`openrouter/free`). Flip to `true` only when
+ * intentionally re-enabling Gemini fallback.
+ */
+export const GEMINI_RUMOR_EVAL_ENABLED = false;
+
 const RUMOR_BATCH_SIZE = 6;
+
+export function resolveOpenRouterFreeModel(rawModel?: string): string {
+  const trimmed = rawModel?.trim();
+  if (!trimmed || trimmed === "openrouter/auto" || trimmed === "openrouter/free") {
+    return DEFAULT_OPENROUTER_RUMOR_MODEL;
+  }
+  if (trimmed.endsWith(":free")) {
+    return trimmed;
+  }
+  console.warn(
+    `[openrouter rumor eval] ignoring non-free model "${trimmed}", enforcing "${DEFAULT_OPENROUTER_RUMOR_MODEL}"`
+  );
+  return DEFAULT_OPENROUTER_RUMOR_MODEL;
+}
 
 export interface ExistingRumorContext {
   id: string;
@@ -205,15 +230,53 @@ Tasks for each candidate:
      - "unverified" (0-60): Early claim lacking corroboration or testable artifacts.
    - evidenceBasis: "code_or_ui_artifact", "multiple_reports", "named_insider", "single_source", or "speculation".`;
 
+function toStrictJsonSchema(schema: ReturnType<typeof buildRumorBatchSchema>) {
+  return {
+    ...schema,
+    additionalProperties: false,
+    properties: {
+      ...schema.properties,
+      items: {
+        ...schema.properties.items,
+        items: {
+          ...schema.properties.items.items,
+          additionalProperties: false,
+        },
+      },
+    },
+  };
+}
+
 export async function getRumorEvaluatorInfo(): Promise<{
-  mode: "gemini" | "rule";
+  mode: EvaluatorMode;
   model: string;
 }> {
-  const apiKey = await getEnvVar("GEMINI_API_KEY");
-  const model = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
+  const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
+  const openRouterModel = resolveOpenRouterFreeModel(
+    await getEnvVar("OPENROUTER_RUMOR_MODEL")
+  );
+  if (openRouterKey) {
+    return {
+      mode: "openrouter",
+      model: openRouterModel,
+    };
+  }
+
+  // Legacy Gemini path — preserved intact but disabled while GEMINI_RUMOR_EVAL_ENABLED is false.
+  if (GEMINI_RUMOR_EVAL_ENABLED) {
+    const geminiKey = await getEnvVar("GEMINI_API_KEY");
+    const geminiModel = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
+    if (geminiKey) {
+      return {
+        mode: "gemini",
+        model: geminiModel,
+      };
+    }
+  }
+
   return {
-    mode: apiKey ? "gemini" : "rule",
-    model,
+    mode: "rule",
+    model: openRouterModel,
   };
 }
 
@@ -567,28 +630,178 @@ function parseGeminiBatchJson(text: string): GeminiRumorItemResult[] {
   }
 }
 
+interface OpenRouterChatResponse {
+  model?: string;
+  choices?: Array<{
+    message?: {
+      content?: string | Array<{ type?: string; text?: string }>;
+    };
+  }>;
+}
+
+function extractOpenRouterMessageText(
+  content: string | Array<{ type?: string; text?: string }> | undefined
+): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => typeof part?.text === "string")
+      .map((part) => part.text as string)
+      .join("\n");
+  }
+  return "";
+}
+
+async function callOpenRouterRumorBatch(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  responseSchema: ReturnType<typeof buildRumorBatchSchema>;
+  inputJson: string;
+}): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${params.apiKey}`,
+    "Content-Type": "application/json",
+    "HTTP-Referer": "https://pulse.yunyun.page",
+    "X-Title": "Pulse",
+  };
+
+  const baseBody = {
+    model: params.model,
+    provider: {
+      max_price: {
+        prompt: 0,
+        completion: 0,
+      },
+    },
+    messages: [
+      {
+        role: "system",
+        content: `${params.systemInstruction}\n\nReturn ONLY a valid JSON object with an "items" array matching the requested schema.`,
+      },
+      {
+        role: "user",
+        content: params.inputJson,
+      },
+    ],
+  };
+
+  const requestWithFormat = async (responseFormat: Record<string, unknown>) =>
+    fetch(OPENROUTER_API_URL, {
+      method: "POST",
+      headers,
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        ...baseBody,
+        response_format: responseFormat,
+      }),
+    });
+
+  let response = await requestWithFormat({
+    type: "json_schema",
+    json_schema: {
+      name: "rumor_batch_evaluation",
+      strict: true,
+      schema: toStrictJsonSchema(params.responseSchema),
+    },
+  });
+
+  if (response.status === 400 || response.status === 404) {
+    response = await requestWithFormat({ type: "json_object" });
+  }
+
+  if (!response.ok) {
+    const errorBody = await response.text().catch(() => "");
+    throw new Error(`OpenRouter HTTP ${response.status}: ${errorBody.slice(0, 300)}`);
+  }
+
+  const data = (await response.json()) as OpenRouterChatResponse;
+  const contentText = extractOpenRouterMessageText(data.choices?.[0]?.message?.content);
+  const parsedItems = contentText ? parseGeminiBatchJson(contentText) : [];
+  const resolvedModel =
+    typeof data.model === "string" && data.model.trim() ? data.model.trim() : params.model;
+
+  return { items: parsedItems, resolvedModel };
+}
+
+/**
+ * Legacy Gemini rumor evaluator — preserved intact for future re-enabling,
+ * currently disabled via `GEMINI_RUMOR_EVAL_ENABLED = false`.
+ */
+async function callGeminiRumorBatch(params: {
+  client: GoogleGenAI;
+  model: string;
+  systemInstruction: string;
+  responseSchema: ReturnType<typeof buildRumorBatchSchema>;
+  inputJson: string;
+}): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
+  const interaction = await params.client.interactions.create({
+    model: params.model,
+    system_instruction: params.systemInstruction,
+    input: params.inputJson,
+    store: false,
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: params.responseSchema,
+    },
+  });
+
+  const parsedItems = interaction.output_text
+    ? parseGeminiBatchJson(interaction.output_text)
+    : [];
+  return { items: parsedItems, resolvedModel: params.model };
+}
+
 export async function evaluateRumorBatch(
   entries: Array<{ source: SourceConfig; candidate: RawCandidate }>,
-  allowGemini: boolean,
+  allowLlm: boolean,
   existingRumors: ExistingRumorContext[] = [],
   domain: Domain = "ai"
 ): Promise<{
   items: UpdateItem[];
   merges: RumorMerge[];
+  llmEvaluatedCount: number;
   geminiEvaluatedCount: number;
   modelUsed: string | null;
 }> {
   if (entries.length === 0) {
-    return { items: [], merges: [], geminiEvaluatedCount: 0, modelUsed: null };
+    return {
+      items: [],
+      merges: [],
+      llmEvaluatedCount: 0,
+      geminiEvaluatedCount: 0,
+      modelUsed: null,
+    };
   }
 
-  const apiKey = allowGemini ? await getEnvVar("GEMINI_API_KEY") : undefined;
-  const model = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
+  let provider: "openrouter" | "gemini" | null = null;
+  let apiKey: string | undefined;
+  let configuredModel = DEFAULT_OPENROUTER_RUMOR_MODEL;
 
-  if (!apiKey) {
+  if (allowLlm) {
+    const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
+    if (openRouterKey) {
+      provider = "openrouter";
+      apiKey = openRouterKey;
+      configuredModel = resolveOpenRouterFreeModel(
+        await getEnvVar("OPENROUTER_RUMOR_MODEL")
+      );
+    } else if (GEMINI_RUMOR_EVAL_ENABLED) {
+      const geminiKey = await getEnvVar("GEMINI_API_KEY");
+      if (geminiKey) {
+        provider = "gemini";
+        apiKey = geminiKey;
+        configuredModel = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
+      }
+    }
+  }
+
+  if (!provider || !apiKey) {
     return {
       items: entries.map(({ source, candidate }) => buildHeuristicRumorItem(source, candidate)),
       merges: [],
+      llmEvaluatedCount: 0,
       geminiEvaluatedCount: 0,
       modelUsed: null,
     };
@@ -599,12 +812,14 @@ export async function evaluateRumorBatch(
   const responseSchema =
     domain === "hardware" ? HARDWARE_RUMOR_BATCH_JSON_SCHEMA : AI_RUMOR_BATCH_JSON_SCHEMA;
 
-  const client = new GoogleGenAI({ apiKey });
+  const geminiClient = provider === "gemini" ? new GoogleGenAI({ apiKey }) : null;
   const results: UpdateItem[] = [];
   const merges: RumorMerge[] = [];
   const knownContext: ExistingRumorContext[] = [...existingRumors];
   const knownIds = new Set(knownContext.map((r) => r.id));
+  let llmEvaluatedCount = 0;
   let geminiEvaluatedCount = 0;
+  let lastResolvedModel: string | null = null;
 
   for (let i = 0; i < entries.length; i += RUMOR_BATCH_SIZE) {
     const chunk = entries.slice(i, i + RUMOR_BATCH_SIZE);
@@ -618,46 +833,52 @@ export async function evaluateRumorBatch(
       excerpt: candidate.rawText.slice(0, 1200),
     }));
 
-    let evaluatedById = new Map<string, GeminiRumorItemResult>();
-    try {
-      const interaction = await client.interactions.create({
-        model,
-        system_instruction: systemInstruction,
-        input: JSON.stringify(
-          {
-            recentRumors: knownContext.slice(0, 30),
-            candidates: payload,
-          },
-          null,
-          2
-        ),
-        store: false,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: responseSchema,
-        },
-      });
+    const inputJson = JSON.stringify(
+      {
+        recentRumors: knownContext.slice(0, 30),
+        candidates: payload,
+      },
+      null,
+      2
+    );
 
-      const parsedItems = interaction.output_text
-        ? parseGeminiBatchJson(interaction.output_text)
-        : [];
+    let evaluatedById = new Map<string, GeminiRumorItemResult>();
+    let batchModel = configuredModel;
+    try {
+      const batchResult =
+        provider === "openrouter"
+          ? await callOpenRouterRumorBatch({
+              apiKey,
+              model: configuredModel,
+              systemInstruction,
+              responseSchema,
+              inputJson,
+            })
+          : await callGeminiRumorBatch({
+              client: geminiClient!,
+              model: configuredModel,
+              systemInstruction,
+              responseSchema,
+              inputJson,
+            });
+
+      batchModel = batchResult.resolvedModel || configuredModel;
       evaluatedById = new Map(
-        parsedItems
+        batchResult.items
           .filter(
             (item): item is GeminiRumorItemResult & { id: string } => typeof item.id === "string"
           )
           .map((item) => [item.id, item])
       );
     } catch (err) {
-      console.error("[gemini rumor eval] batch failed, falling back to rules:", err);
+      console.error(`[${provider} rumor eval] batch failed, falling back to rules:`, err);
     }
 
     for (const { source, candidate } of chunk) {
       const fallbackItem = buildHeuristicRumorItem(source, candidate);
-      const gem = evaluatedById.get(candidate.externalId);
+      const evalResult = evaluatedById.get(candidate.externalId);
 
-      if (!gem) {
+      if (!evalResult) {
         results.push(fallbackItem);
         knownIds.add(fallbackItem.id);
         knownContext.unshift({
@@ -670,32 +891,35 @@ export async function evaluateRumorBatch(
         continue;
       }
 
-      if (gem.is_relevant === false) {
+      if (evalResult.is_relevant === false) {
         continue;
       }
 
       const fallbackRumor = fallbackItem.rumor!;
-      const geminiSummary =
-        Array.isArray(gem.summary) && gem.summary.length > 0
-          ? sanitizeSummaryLines(gem.summary.map((s) => compactWhitespace(String(s))), 3)
+      const llmSummary =
+        Array.isArray(evalResult.summary) && evalResult.summary.length > 0
+          ? sanitizeSummaryLines(evalResult.summary.map((s) => compactWhitespace(String(s))), 3)
           : [];
-      const summary = geminiSummary.length > 0 ? geminiSummary : fallbackItem.summary;
+      const summary = llmSummary.length > 0 ? llmSummary : fallbackItem.summary;
 
       const rumor: RumorEvaluation = {
-        credibility: normalizeCredibility(gem.credibility, fallbackRumor.credibility),
-        credibilityScore: clampScore(gem.credibilityScore, fallbackRumor.credibilityScore),
-        evidenceBasis: normalizeEvidenceBasis(gem.evidenceBasis, fallbackRumor.evidenceBasis),
-        rumorType: normalizeRumorType(gem.rumorType, fallbackRumor.rumorType),
-        claim: compactWhitespace(gem.claim || "") || fallbackRumor.claim,
-        impact: compactWhitespace(gem.impact || "") || fallbackRumor.impact,
+        credibility: normalizeCredibility(evalResult.credibility, fallbackRumor.credibility),
+        credibilityScore: clampScore(evalResult.credibilityScore, fallbackRumor.credibilityScore),
+        evidenceBasis: normalizeEvidenceBasis(
+          evalResult.evidenceBasis,
+          fallbackRumor.evidenceBasis
+        ),
+        rumorType: normalizeRumorType(evalResult.rumorType, fallbackRumor.rumorType),
+        claim: compactWhitespace(evalResult.claim || "") || fallbackRumor.claim,
+        impact: compactWhitespace(evalResult.impact || "") || fallbackRumor.impact,
         evidenceSummary:
-          compactWhitespace(gem.evidenceSummary || "") || fallbackRumor.evidenceSummary,
-        caveat: compactWhitespace(gem.caveat || "") || fallbackRumor.caveat,
-        evaluatedBy: "gemini",
-        model,
+          compactWhitespace(evalResult.evidenceSummary || "") || fallbackRumor.evidenceSummary,
+        caveat: compactWhitespace(evalResult.caveat || "") || fallbackRumor.caveat,
+        evaluatedBy: provider,
+        model: batchModel,
       };
 
-      const dupTarget = compactWhitespace(gem.duplicateOfId || "");
+      const dupTarget = compactWhitespace(evalResult.duplicateOfId || "");
       if (dupTarget && dupTarget !== candidate.externalId && knownIds.has(dupTarget)) {
         merges.push({
           targetId: dupTarget,
@@ -712,20 +936,22 @@ export async function evaluateRumorBatch(
           },
           updatedSummary: summary,
         });
-        geminiEvaluatedCount++;
+        llmEvaluatedCount++;
+        if (provider === "gemini") geminiEvaluatedCount++;
+        lastResolvedModel = batchModel;
         continue;
       }
 
       const createdItem: UpdateItem = {
         ...fallbackItem,
-        vendor: compactWhitespace(gem.vendor || "") || fallbackItem.vendor,
-        headline: compactWhitespace(gem.headline || "") || fallbackItem.headline,
+        vendor: compactWhitespace(evalResult.vendor || "") || fallbackItem.vendor,
+        headline: compactWhitespace(evalResult.headline || "") || fallbackItem.headline,
         summary,
-        importance: normalizeImportance(gem.importance, fallbackItem.importance),
-        audiences: normalizeAudiences(gem.audiences, fallbackItem.audiences),
-        category: normalizeCategory(gem.category, fallbackItem.category),
+        importance: normalizeImportance(evalResult.importance, fallbackItem.importance),
+        audiences: normalizeAudiences(evalResult.audiences, fallbackItem.audiences),
+        category: normalizeCategory(evalResult.category, fallbackItem.category),
         rumor,
-        evaluatedBy: "gemini",
+        evaluatedBy: provider,
       };
 
       results.push(createdItem);
@@ -737,14 +963,17 @@ export async function evaluateRumorBatch(
         claim: rumor.claim,
         sourceName: createdItem.sourceName,
       });
-      geminiEvaluatedCount++;
+      llmEvaluatedCount++;
+      if (provider === "gemini") geminiEvaluatedCount++;
+      lastResolvedModel = batchModel;
     }
   }
 
   return {
     items: results,
     merges,
+    llmEvaluatedCount,
     geminiEvaluatedCount,
-    modelUsed: geminiEvaluatedCount > 0 ? model : null,
+    modelUsed: llmEvaluatedCount > 0 ? (lastResolvedModel ?? configuredModel) : null,
   };
 }

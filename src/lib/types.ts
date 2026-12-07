@@ -44,6 +44,8 @@ export type EvidenceBasis =
   | "single_source"
   | "speculation";
 
+export type EvaluatorMode = "openrouter" | "gemini" | "rule";
+
 export interface CorroboratingSource {
   sourceId: string;
   sourceName: string;
@@ -61,7 +63,7 @@ export interface RumorEvaluation {
   impact?: string;
   evidenceSummary: string;
   caveat: string;
-  evaluatedBy: "gemini" | "rule";
+  evaluatedBy: EvaluatorMode;
   model?: string;
 }
 
@@ -109,7 +111,7 @@ export interface UpdateItem {
   url: string;
   publishedAt: string;
   collectedAt: string;
-  evaluatedBy: "gemini" | "rule";
+  evaluatedBy: EvaluatorMode;
 }
 
 export interface SourceSnapshot {

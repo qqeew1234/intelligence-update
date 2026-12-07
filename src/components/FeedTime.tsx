@@ -48,6 +48,58 @@ export function useLocalizedAbsoluteTime(iso: string | null | undefined): string
   return label;
 }
 
+export function formatRelativeTime(iso: string | null, nowMs: number): string {
+  if (!iso) return "Never synced";
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return "Unknown";
+  const diffSec = Math.floor((nowMs - time) / 1000);
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h ago`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+const RELATIVE_TICK_MS = 30 * 1000;
+
+/**
+ * Self-ticking relative timestamp. Each instance owns its 30s tick, so a
+ * clock update re-renders only this label instead of the whole feed list.
+ * Callers can wrap cards in React.memo and pass a stable `item` prop.
+ */
+export function RelativeTime({
+  iso,
+  className,
+}: {
+  iso: string | null;
+  className?: string;
+}) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), RELATIVE_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  const absolute = useLocalizedAbsoluteTime(iso);
+  if (!iso) return <span className={className}>Never synced</span>;
+  return (
+    <time
+      dateTime={iso}
+      title={absolute ?? undefined}
+      suppressHydrationWarning
+      className={className}
+    >
+      {formatRelativeTime(iso, nowMs)}
+    </time>
+  );
+}
+
 interface FeedTimeProps {
   iso: string;
   children: React.ReactNode;
