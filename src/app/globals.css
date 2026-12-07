@@ -2,46 +2,205 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * P0 · Design tokens
+ * primitive → semantic → component. Components must never use raw hex values.
+ */
+
+/* Primitive layer ------------------------------------------------------- */
+:root {
+  --p-blue-50: #eff6ff;
+  --p-blue-100: #dbeafe;
+  --p-blue-500: #3b82f6;
+  --p-blue-600: #2563eb;
+  --p-blue-700: #1d4ed8;
+  --p-amber-50: #fffbeb;
+  --p-amber-100: #fef3c7;
+  --p-amber-500: #f59e0b;
+  --p-amber-600: #d97706;
+  --p-amber-700: #b45309;
+  --p-slate-200: #e2e8f0;
+  --p-slate-300: #cbd5e1;
+  --p-slate-400: #94a3b8;
+  --p-slate-600: #475569;
+  --p-slate-700: #334155;
+  --p-slate-800: #1e293b;
+  --p-slate-900: #0f172a;
+}
+
+/* Semantic layer · light ------------------------------------------------ */
+:root {
+  color-scheme: light;
+
+  --canvas: #f8fafc;
+  --surface: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-inset: rgba(15, 23, 42, 0.035);
+  --border: var(--p-slate-200);
+  --border-strong: var(--p-slate-300);
+  --text: var(--p-slate-900);
+  --text-muted: var(--p-slate-600);
+  --text-subtle: #64748b;
+
+  --accent: var(--p-blue-600);
+  --accent-strong: var(--p-blue-700);
+  --on-accent: #ffffff;
+  --signal: var(--p-amber-700);
+  --on-signal: #ffffff;
+  --success: #047857;
+  --danger: #dc2626;
+  --focus: var(--p-blue-600);
+
+  --tone-info-fg: #1d4ed8;
+  --tone-info-bg: rgba(37, 99, 235, 0.09);
+  --tone-info-ring: rgba(37, 99, 235, 0.18);
+  --tone-caution-fg: #b45309;
+  --tone-caution-bg: rgba(180, 83, 9, 0.09);
+  --tone-caution-ring: rgba(180, 83, 9, 0.2);
+  --tone-positive-fg: #047857;
+  --tone-positive-bg: rgba(4, 120, 87, 0.09);
+  --tone-positive-ring: rgba(4, 120, 87, 0.18);
+  --tone-negative-fg: #dc2626;
+  --tone-negative-bg: rgba(220, 38, 38, 0.09);
+  --tone-negative-ring: rgba(220, 38, 38, 0.18);
+  --tone-neutral-fg: #475569;
+  --tone-neutral-bg: rgba(15, 23, 42, 0.05);
+  --tone-neutral-ring: rgba(15, 23, 42, 0.08);
+  --tone-violet-fg: #6d28d9;
+  --tone-violet-bg: rgba(109, 40, 217, 0.09);
+  --tone-violet-ring: rgba(109, 40, 217, 0.18);
+  --tone-indigo-fg: #4338ca;
+  --tone-indigo-bg: rgba(67, 56, 202, 0.09);
+  --tone-indigo-ring: rgba(67, 56, 202, 0.18);
+  --tone-sky-fg: #0369a1;
+  --tone-sky-bg: rgba(3, 105, 161, 0.09);
+  --tone-sky-ring: rgba(3, 105, 161, 0.18);
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-raised: 0 12px 28px -16px rgba(15, 23, 42, 0.28);
+  --shadow-modal: 0 24px 48px -16px rgba(15, 23, 42, 0.3);
+
+  --app-font: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --stroke-top: 4.5rem;
+}
+
+/* Semantic layer · dark ------------------------------------------------- */
+:root.dark {
+  color-scheme: dark;
+
+  --canvas: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #1e293b;
+  --surface-inset: rgba(255, 255, 255, 0.045);
+  --border: var(--p-slate-700);
+  --border-strong: #475569;
+  --text: #e2e8f0;
+  --text-muted: var(--p-slate-400);
+  --text-subtle: #8494ab;
+
+  --accent: #60a5fa;
+  --accent-strong: #93c5fd;
+  --on-accent: #0b1120;
+  --signal: #fbbf24;
+  --on-signal: #1c1405;
+  --success: #34d399;
+  --danger: #f87171;
+  --focus: #93c5fd;
+
+  --tone-info-fg: #93c5fd;
+  --tone-info-bg: rgba(96, 165, 250, 0.14);
+  --tone-info-ring: rgba(96, 165, 250, 0.28);
+  --tone-caution-fg: #fcd34d;
+  --tone-caution-bg: rgba(251, 191, 36, 0.14);
+  --tone-caution-ring: rgba(251, 191, 36, 0.28);
+  --tone-positive-fg: #6ee7b7;
+  --tone-positive-bg: rgba(52, 211, 153, 0.14);
+  --tone-positive-ring: rgba(52, 211, 153, 0.28);
+  --tone-negative-fg: #fca5a5;
+  --tone-negative-bg: rgba(248, 113, 113, 0.14);
+  --tone-negative-ring: rgba(248, 113, 113, 0.28);
+  --tone-neutral-fg: #cbd5e1;
+  --tone-neutral-bg: rgba(255, 255, 255, 0.06);
+  --tone-neutral-ring: rgba(255, 255, 255, 0.1);
+  --tone-violet-fg: #c4b5fd;
+  --tone-violet-bg: rgba(167, 139, 250, 0.14);
+  --tone-violet-ring: rgba(167, 139, 250, 0.28);
+  --tone-indigo-fg: #a5b4fc;
+  --tone-indigo-bg: rgba(129, 140, 248, 0.14);
+  --tone-indigo-ring: rgba(129, 140, 248, 0.28);
+  --tone-sky-fg: #7dd3fc;
+  --tone-sky-bg: rgba(56, 189, 248, 0.14);
+  --tone-sky-ring: rgba(56, 189, 248, 0.28);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-raised: 0 12px 28px -16px rgba(0, 0, 0, 0.7);
+  --shadow-modal: 0 24px 48px -16px rgba(0, 0, 0, 0.7);
+}
+
+/* Tailwind theme bridge ------------------------------------------------- */
+@theme inline {
+  --font-sans: var(--app-font);
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-inset: var(--surface-inset);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text);
+  --color-ink-muted: var(--text-muted);
+  --color-ink-subtle: var(--text-subtle);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-on-accent: var(--on-accent);
+  --color-signal: var(--signal);
+  --color-on-signal: var(--on-signal);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-focus: var(--focus);
+
+  --color-tone-info-fg: var(--tone-info-fg);
+  --color-tone-info-bg: var(--tone-info-bg);
+  --color-tone-info-ring: var(--tone-info-ring);
+  --color-tone-caution-fg: var(--tone-caution-fg);
+  --color-tone-caution-bg: var(--tone-caution-bg);
+  --color-tone-caution-ring: var(--tone-caution-ring);
+  --color-tone-positive-fg: var(--tone-positive-fg);
+  --color-tone-positive-bg: var(--tone-positive-bg);
+  --color-tone-positive-ring: var(--tone-positive-ring);
+  --color-tone-negative-fg: var(--tone-negative-fg);
+  --color-tone-negative-bg: var(--tone-negative-bg);
+  --color-tone-negative-ring: var(--tone-negative-ring);
+  --color-tone-neutral-fg: var(--tone-neutral-fg);
+  --color-tone-neutral-bg: var(--tone-neutral-bg);
+  --color-tone-neutral-ring: var(--tone-neutral-ring);
+  --color-tone-violet-fg: var(--tone-violet-fg);
+  --color-tone-violet-bg: var(--tone-violet-bg);
+  --color-tone-violet-ring: var(--tone-violet-ring);
+  --color-tone-indigo-fg: var(--tone-indigo-fg);
+  --color-tone-indigo-bg: var(--tone-indigo-bg);
+  --color-tone-indigo-ring: var(--tone-indigo-ring);
+  --color-tone-sky-fg: var(--tone-sky-fg);
+  --color-tone-sky-bg: var(--tone-sky-bg);
+  --color-tone-sky-ring: var(--tone-sky-ring);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+}
+
+/* Component layer ------------------------------------------------------- */
 @layer base {
-  :root {
-    color-scheme: light;
-    --bg-canvas: #f5f5f7;
-    --surface: #ffffff;
-    --surface-official: #f8fafc;
-    --surface-rumor: #fffbf2;
-    --surface-inset: rgba(15, 23, 42, 0.045);
-    --border: rgba(15, 23, 42, 0.1);
-    --border-strong: rgba(15, 23, 42, 0.16);
-    --focus-ring: #2563eb;
-    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
-    --shadow-raised: 0 8px 24px -12px rgba(15, 23, 42, 0.14);
-    --sticky-top: 0.75rem;
-  }
-
-  :root.dark {
-    color-scheme: dark;
-    --bg-canvas: #202124;
-    --surface: #292a2d;
-    --surface-official: #262b36;
-    --surface-rumor: #2b271f;
-    --surface-inset: rgba(255, 255, 255, 0.055);
-    --border: rgba(255, 255, 255, 0.1);
-    --border-strong: rgba(255, 255, 255, 0.18);
-    --focus-ring: #93c5fd;
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
-    --shadow-raised: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
-  }
-
   html {
-    scroll-padding-top: calc(var(--sticky-top) + 4.25rem);
+    scroll-padding-top: var(--stroke-top);
   }
 
   html,
   body {
-    background-color: var(--bg-canvas);
-    font-family:
-      ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto,
-      "Helvetica Neue", Arial, sans-serif;
+    background-color: var(--canvas);
+    color: var(--text);
+    font-family: var(--app-font);
     font-variant-numeric: tabular-nums;
     word-break: keep-all;
     overflow-wrap: break-word;
@@ -50,64 +209,52 @@
   }
 }
 
-/* Flat matte surfaces (redesign): blur retained only on modal / sticky bar. */
-.matte-canvas {
-  background-color: var(--bg-canvas);
+@layer components {
+  .surface-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
+  }
+
+  .surface-dock {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-raised);
+  }
+
+  .inset-panel {
+    background-color: var(--surface-inset);
+    border: 1px solid var(--border);
+  }
+
+  .surface-modal {
+    background-color: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-modal);
+  }
+
+  .command-bar {
+    background-color: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .rail-accent {
+    border-left: 2px solid var(--accent);
+  }
+
+  .rail-signal {
+    border-left: 2px solid var(--signal);
+  }
+
+  .hairline {
+    border-color: var(--border);
+  }
 }
 
-.surface-dock {
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-raised);
-}
-
-.surface-card {
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-}
-
-.feed-card-official {
-  background-color: var(--surface-official);
-  border: 1px solid var(--border);
-  border-left: 3px solid #2563eb;
-  box-shadow: var(--shadow-card);
-}
-
-.dark .feed-card-official {
-  border-left-color: #60a5fa;
-}
-
-.feed-card-rumor {
-  background-color: var(--surface-rumor);
-  border: 1px solid var(--border);
-  border-left: 3px solid #d97706;
-  box-shadow: var(--shadow-card);
-}
-
-.dark .feed-card-rumor {
-  border-left-color: #f59e0b;
-}
-
-.inset-panel {
-  background-color: var(--surface-inset);
-  border: 1px solid var(--border);
-}
-
-.surface-modal {
-  background-color: var(--surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 24px 48px -16px rgba(15, 23, 42, 0.28);
-}
-
-.dark .surface-modal {
-  box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.65);
-}
-
-.sticky-bar {
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-raised);
+/* Single global focus indicator — components must not replace it. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -119,10 +266,4 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* Single strong focus indicator — components must not replace it with translucent rings. */
-:where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
 }

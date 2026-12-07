@@ -1,6 +1,7 @@
 "use client";
 
 import { RefreshCw, X } from "lucide-react";
+import { Button, IconButton } from "./ui";
 
 export function UpdateBanner({ onDismiss }: { onDismiss: () => void }) {
   return (
@@ -9,38 +10,31 @@ export function UpdateBanner({ onDismiss }: { onDismiss: () => void }) {
       aria-live="polite"
       className="fixed bottom-20 left-1/2 z-40 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 sm:bottom-6"
     >
-      <div className="surface-modal flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
+      <div className="surface-modal flex items-center justify-between gap-3 rounded-md px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-300">
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-tone-info-bg text-tone-info-fg">
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-50">
-              New version available
-            </p>
-            <p className="truncate text-[11px] text-neutral-600 dark:text-neutral-400">
+            <p className="text-xs font-semibold text-ink">New version available</p>
+            <p className="truncate text-[11px] text-ink-subtle">
               Refresh to load the latest interface.
             </p>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="primary"
             onClick={() => window.location.reload()}
-            className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="min-h-10 sm:min-h-8"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Refresh</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onDismiss}
-            aria-label="Dismiss update notice"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-neutral-600 transition hover:bg-black/[0.06] dark:text-neutral-400 dark:hover:bg-white/[0.08]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          </Button>
+          <IconButton onClick={onDismiss} aria-label="Dismiss update notice">
+            <X aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
         </div>
       </div>
     </div>

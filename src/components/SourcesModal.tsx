@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { SourceConfig, SourceType, SyncSourceReport } from "@/lib/types";
+import { Badge, IconButton, SectionLabel } from "./ui";
 
 const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
   rss: "RSS",
@@ -83,8 +84,8 @@ export function SourcesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-sm dark:bg-black/65 sm:items-center sm:p-4"
-      onClick={() => onClose}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm dark:bg-black/70 sm:items-center sm:p-4"
+      onClick={onClose}
     >
       <div
         ref={modalRef}
@@ -92,31 +93,26 @@ export function SourcesModal({
         aria-modal="true"
         aria-labelledby="sources-title"
         tabIndex={-1}
-        className="surface-modal max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl p-5 outline-none sm:rounded-3xl"
+        className="surface-modal max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-t-lg p-5 outline-none sm:rounded-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-black/[0.06] pb-3 dark:border-white/[0.08]">
+        <div className="flex items-center justify-between border-b border-line pb-3">
           <div>
             <h3
               id="sources-title"
-              className="text-base font-bold text-neutral-900 dark:text-neutral-50"
+              className="text-base font-semibold text-ink"
             >
-              Monitored Sources ({sources.length})
+              Monitored Sources (<span translate="no">{sources.length}</span>)
             </h3>
-            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+            <p className="mt-0.5 text-xs text-ink-subtle">
               {syncLogs.length > 0
                 ? `Latest sync: ${okSourceCount}/${sources.length} healthy`
                 : "No sync runs recorded yet."}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onClose}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-neutral-600 hover:bg-black/[0.05] dark:text-neutral-400 dark:hover:bg-white/[0.08]"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <IconButton onClick={onClose} aria-label="Close">
+            <X aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
         </div>
 
         {[
@@ -124,64 +120,44 @@ export function SourcesModal({
           { title: `Signal Sources (${rumorSources.length})`, items: rumorSources },
         ].map((group) => (
           <div key={group.title} className="mt-4">
-            <h4 className="mb-1 text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-              {group.title}
-            </h4>
-            <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+            <SectionLabel>{group.title}</SectionLabel>
+            <div className="mt-1 divide-y divide-line">
               {group.items.map((src) => {
                 const report = logBySourceId.get(src.id);
                 return (
                   <div key={src.id} className="flex items-start justify-between gap-3 py-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          translate="no"
-                          className="text-xs font-bold text-neutral-900 dark:text-neutral-100"
-                        >
+                        <span translate="no" className="text-xs font-semibold text-ink">
                           {src.name}
                         </span>
-                        <span
-                          translate="no"
-                          className="rounded bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 dark:bg-white/[0.08] dark:text-neutral-300"
-                        >
-                          {src.vendor}
-                        </span>
-                        <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
-                          {SOURCE_TYPE_LABELS[src.type]}
-                        </span>
+                        <Badge tone="neutral">
+                          <span translate="no">{src.vendor}</span>
+                        </Badge>
+                        <Badge tone="info">{SOURCE_TYPE_LABELS[src.type]}</Badge>
                       </div>
                       <a
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 block truncate text-[11px] text-neutral-600 hover:text-indigo-600 dark:text-neutral-400 dark:hover:text-indigo-300"
+                        className="mt-1 block truncate text-[11px] text-ink-subtle transition-colors hover:text-tone-info-fg"
                       >
                         {src.url}
                       </a>
-                      {report?.error && (
-                        <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
-                          {report.error}
-                        </p>
-                      )}
+                      {report?.error ? (
+                        <p className="mt-1 text-[11px] text-danger">{report.error}</p>
+                      ) : null}
                     </div>
 
                     <div className="shrink-0 text-right">
                       {report ? (
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                            report.status === "ok"
-                              ? "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                              : "bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
-                          }`}
-                        >
+                        <Badge tone={report.status === "ok" ? "positive" : "negative"}>
                           {report.status === "ok"
                             ? `OK (${report.fetchedCount})`
                             : "Error"}
-                        </span>
+                        </Badge>
                       ) : (
-                        <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] text-neutral-600 dark:bg-white/[0.08] dark:text-neutral-400">
-                          Pending
-                        </span>
+                        <Badge tone="neutral">Pending</Badge>
                       )}
                     </div>
                   </div>

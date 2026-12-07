@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildVendorHubs, findVendorHub, slugifyVendor } from "./vendors";
+import {
+  buildVendorHubs,
+  findVendorHub,
+  getVendorHomepage,
+  slugifyVendor,
+} from "./vendors";
 import type { SourceConfig } from "./types";
 
 function source(overrides: Partial<SourceConfig>): SourceConfig {
@@ -54,4 +59,11 @@ test("findVendorHub resolves a slug case-insensitively", () => {
 
 test("slugifyVendor strips punctuation", () => {
   assert.equal(slugifyVendor("Hewlett Packard Enterprise"), "hewlett-packard-enterprise");
+});
+
+test("getVendorHomepage resolves official vendor sites and ignores unknown vendors", () => {
+  assert.equal(getVendorHomepage("OpenAI"), "https://openai.com");
+  assert.equal(getVendorHomepage(" hugging face "), "https://huggingface.co");
+  assert.equal(getVendorHomepage("llama.cpp"), "https://github.com/ggml-org/llama.cpp");
+  assert.equal(getVendorHomepage("Unknown Vendor"), null);
 });

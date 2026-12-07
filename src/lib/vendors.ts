@@ -68,3 +68,27 @@ export function findVendorHub(
   const normalized = slug.trim().toLowerCase();
   return buildVendorHubs(sources, domain).find((hub) => hub.slug === normalized) ?? null;
 }
+
+const VENDOR_HOMEPAGES: Record<string, string> = {
+  openai: "https://openai.com",
+  google: "https://www.google.com",
+  "hugging face": "https://huggingface.co",
+  anthropic: "https://www.anthropic.com",
+  ollama: "https://ollama.com",
+  vercel: "https://vercel.com",
+  openrouter: "https://openrouter.ai",
+  cursor: "https://cursor.com",
+  cline: "https://cline.bot",
+  vllm: "https://vllm.ai",
+  "llama.cpp": "https://github.com/ggml-org/llama.cpp",
+  nvidia: "https://www.nvidia.com",
+  amd: "https://www.amd.com",
+  apple: "https://www.apple.com",
+  intel: "https://www.intel.com",
+  sglang: "https://sglang.ai",
+};
+
+/** Official homepage for a monitored vendor, used by the footer's external links. */
+export function getVendorHomepage(vendor: string): string | null {
+  return VENDOR_HOMEPAGES[vendor.trim().toLowerCase()] ?? null;
+}

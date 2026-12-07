@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import { OG_IMAGE_ALT, OG_IMAGE_PATH, SITE_NAME, SITE_URL } from "@/lib/seo";
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-inter",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -63,7 +70,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#f5f5f7" />
         <link
@@ -80,8 +87,13 @@ export default function RootLayout({
         />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="matte-canvas min-h-screen text-neutral-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900 dark:text-neutral-100 dark:selection:bg-indigo-400/25 dark:selection:text-indigo-100">
+      <body className="min-h-screen bg-canvas font-sans text-ink antialiased selection:bg-tone-info-bg selection:text-tone-info-fg">
         {children}
+        <script
+          src="https://yunyun.page/nav.js"
+          data-position="bottom-right"
+          defer
+        />
       </body>
     </html>
   );

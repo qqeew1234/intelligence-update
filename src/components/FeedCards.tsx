@@ -10,6 +10,7 @@ import {
 import { RelativeTime } from "./FeedTime";
 import { isGenericDevImpact } from "@/lib/devimpact";
 import { isPrereleaseItem } from "@/lib/prerelease";
+import { Badge, cn } from "./ui";
 import type {
   Category,
   CredibilityLevel,
@@ -35,52 +36,23 @@ const CATEGORY_LABELS: Record<Category, string> = {
   benchmark: "Benchmarks",
 };
 
-const IMPORTANCE_STYLES: Record<Importance, { label: string; className: string }> = {
-  major: {
-    label: "MAJOR",
-    className:
-      "bg-rose-500/10 text-rose-700 ring-1 ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/25",
-  },
-  minor: {
-    label: "MINOR",
-    className:
-      "bg-blue-500/10 text-blue-700 ring-1 ring-blue-500/20 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-400/25",
-  },
-  patch: {
-    label: "PATCH",
-    className:
-      "bg-black/[0.05] text-neutral-700 ring-1 ring-black/[0.08] dark:bg-white/[0.08] dark:text-neutral-300 dark:ring-white/[0.12]",
-  },
+const IMPORTANCE: Record<
+  Importance,
+  { label: string; tone: "negative" | "info" | "neutral" }
+> = {
+  major: { label: "MAJOR", tone: "negative" },
+  minor: { label: "MINOR", tone: "info" },
+  patch: { label: "PATCH", tone: "neutral" },
 };
 
-const CREDIBILITY_STYLES: Record<
+const CREDIBILITY: Record<
   CredibilityLevel,
-  { label: string; className: string; icon: typeof ShieldCheck }
+  { label: string; tone: "positive" | "caution" | "negative" | "neutral"; icon: typeof ShieldCheck }
 > = {
-  high: {
-    label: "HIGH",
-    className:
-      "bg-emerald-500/10 text-emerald-700 ring-1 ring-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25",
-    icon: ShieldCheck,
-  },
-  medium: {
-    label: "MEDIUM",
-    className:
-      "bg-amber-500/10 text-amber-800 ring-1 ring-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25",
-    icon: AlertTriangle,
-  },
-  low: {
-    label: "LOW",
-    className:
-      "bg-rose-500/10 text-rose-700 ring-1 ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/25",
-    icon: ShieldAlert,
-  },
-  unverified: {
-    label: "UNVERIFIED",
-    className:
-      "bg-black/[0.05] text-neutral-700 ring-1 ring-black/[0.08] dark:bg-white/[0.08] dark:text-neutral-300 dark:ring-white/[0.12]",
-    icon: AlertCircle,
-  },
+  high: { label: "HIGH", tone: "positive", icon: ShieldCheck },
+  medium: { label: "MEDIUM", tone: "caution", icon: AlertTriangle },
+  low: { label: "LOW", tone: "negative", icon: ShieldAlert },
+  unverified: { label: "UNVERIFIED", tone: "neutral", icon: AlertCircle },
 };
 
 const RUMOR_TYPE_LABELS: Record<RumorType, string> = {
@@ -98,6 +70,49 @@ const EVIDENCE_BASIS_LABELS: Record<EvidenceBasis, string> = {
   speculation: "Speculation",
 };
 
+const CARD_CLASS =
+  "rounded-lg border border-line bg-surface p-4 shadow-card transition-shadow duration-150 hover:shadow-raised sm:p-5";
+const BULLET_CLASS =
+  "mt-3 space-y-1.5 text-[13px] leading-relaxed text-ink-muted sm:text-sm";
+const FOOTER_CLASS =
+  "mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3";
+const SOURCE_LINK =
+  "inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-xs font-semibold text-tone-info-fg transition-colors duration-150 hover:bg-tone-info-bg sm:min-h-8";
+const CORROBORATION_LINK =
+  "inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-xs font-semibold text-tone-indigo-fg transition-colors duration-150 hover:bg-tone-indigo-bg sm:min-h-8";
+
+function Headline({ item }: { item: UpdateItem }) {
+  return (
+    <>
+      <h2 className="mt-2.5 text-base font-semibold leading-snug text-ink sm:text-[17px]">
+        {item.headline}
+      </h2>
+      {item.headline !== item.title ? (
+        <p className="mt-1 text-xs text-ink-subtle">{item.title}</p>
+      ) : null}
+    </>
+  );
+}
+
+function Bullets({ lines, tone }: { lines: string[]; tone: "accent" | "signal" }) {
+  if (lines.length === 0) return null;
+  return (
+    <ul className={BULLET_CLASS}>
+      {lines.map((line, idx) => (
+        <li key={idx} className="flex items-start gap-2">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "mt-2 h-1 w-1 shrink-0 rounded-sm",
+              tone === "accent" ? "bg-accent" : "bg-signal"
+            )}
+          />
+          <span>{line}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export const RumorCard = memo(function RumorCard({
   item,
@@ -108,259 +123,180 @@ export const RumorCard = memo(function RumorCard({
 }) {
   const rumor = item.rumor;
   if (!rumor) return null;
-  const credStyle = CREDIBILITY_STYLES[rumor.credibility];
-  const CredIcon = credStyle.icon;
+  const cred = CREDIBILITY[rumor.credibility];
+  const CredIcon = cred.icon;
+  const corroborations = item.corroboratingSources ?? [];
+
   return (
-      <article
-                          className="feed-card-rumor rounded-2xl p-4 transition duration-200 hover:shadow-[0_10px_28px_-14px_rgba(217,119,6,0.35)] sm:p-5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                translate="no"
-                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${credStyle.className}`}
-                              >
-                                <CredIcon className="h-3 w-3" aria-hidden="true" />
-                                <span>
-                                  {credStyle.label} · {rumor.credibilityScore}/100
-                                </span>
-                              </span>
-                              <span
-                                translate="no"
-                                className="whitespace-nowrap rounded-md bg-neutral-900 px-2 py-0.5 text-[11px] font-semibold text-white dark:bg-white/[0.14] dark:text-neutral-100"
-                              >
-                                {item.vendor}
-                              </span>
-                              <span
-                                translate="no"
-                                className="text-xs font-medium text-neutral-600 dark:text-neutral-400"
-                              >
-                                {item.vendor !== item.sourceName ? item.sourceName : null}
-                              </span>
-                              <span aria-hidden="true" className="text-neutral-400 dark:text-neutral-500">
-                                ·
-                              </span>
-                              <span className="whitespace-nowrap text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                                {RUMOR_TYPE_LABELS[rumor.rumorType]}
-                              </span>
-                              <span aria-hidden="true" className="text-neutral-400 dark:text-neutral-500">
-                                ·
-                              </span>
-                              <span className="whitespace-nowrap text-[11px] text-neutral-600 dark:text-neutral-400">
-                                {EVIDENCE_BASIS_LABELS[rumor.evidenceBasis]}
-                              </span>
-                              {(item.corroboratingSources?.length ?? 1) > 1 && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/25">
-                                  Corroborated ·{" "}
-                                  <span translate="no">{item.corroboratingSources!.length}</span>{" "}
-                                  Sources
-                                </span>
-                              )}
-                            </div>
+    <article className={cn(CARD_CLASS, "rail-signal")}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={cred.tone}>
+            <CredIcon aria-hidden="true" className="h-3 w-3" />
+            <span translate="no">
+              {cred.label} · {rumor.credibilityScore}/100
+            </span>
+          </Badge>
+          <Badge tone="neutral">
+            <span translate="no">{item.vendor}</span>
+          </Badge>
+          {item.vendor !== item.sourceName ? (
+            <span translate="no" className="text-xs text-ink-subtle">
+              {item.sourceName}
+            </span>
+          ) : null}
+          <span aria-hidden="true" className="text-ink-subtle">
+            ·
+          </span>
+          <span className="text-[11px] font-medium text-tone-caution-fg">
+            {RUMOR_TYPE_LABELS[rumor.rumorType]}
+          </span>
+          <span aria-hidden="true" className="text-ink-subtle">
+            ·
+          </span>
+          <span className="text-[11px] text-ink-subtle">
+            {EVIDENCE_BASIS_LABELS[rumor.evidenceBasis]}
+          </span>
+          {corroborations.length > 1 ? (
+            <Badge tone="indigo">
+              Corroborated · <span translate="no">{corroborations.length}</span> Sources
+            </Badge>
+          ) : null}
+        </div>
+        <RelativeTime iso={item.publishedAt} className="text-[11px] text-ink-subtle" />
+      </div>
 
-                            <RelativeTime iso={item.publishedAt} className="text-xs text-neutral-600 dark:text-neutral-400" />
-                          </div>
+      <Headline item={item} />
+      <Bullets lines={item.summary} tone="signal" />
 
-                          <h2 className="mt-2.5 text-base font-bold leading-snug text-neutral-900 dark:text-neutral-50 sm:text-[17px]">
-                            {item.headline}
-                          </h2>
+      <div className="inset-panel mt-3.5 space-y-1.5 rounded-md p-3 text-xs text-ink-muted">
+        <p>
+          <strong className="font-semibold text-ink">Core Claim: </strong>
+          {rumor.claim}
+        </p>
+        {rumor.impact ? (
+          <p>
+            <strong className="font-semibold text-ink">Why It Matters: </strong>
+            {rumor.impact}
+          </p>
+        ) : null}
+        <p>
+          <strong className="font-semibold text-ink">Evidence / Basis: </strong>
+          {rumor.evidenceSummary}
+        </p>
+        <p className="text-ink-subtle">
+          <strong className="font-semibold text-ink-muted">Caveat / Unconfirmed: </strong>
+          {rumor.caveat}
+        </p>
+      </div>
 
-                          {item.headline !== item.title && (
-                            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                              {item.title}
-                            </p>
-                          )}
+      <div className={FOOTER_CLASS}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone="neutral">{CATEGORY_LABELS[item.category]}</Badge>
+          <Badge tone={rumor.evaluatedBy !== "rule" ? "positive" : "neutral"}>
+            <Sparkles aria-hidden="true" className="h-3 w-3" />
+            <span translate="no">
+              {rumor.evaluatedBy === "openrouter"
+                ? `Evaluated by OpenRouter (${rumor.model ?? evaluatorModel})`
+                : rumor.evaluatedBy === "gemini"
+                  ? `Evaluated by Gemini (${rumor.model ?? evaluatorModel})`
+                  : "Heuristic Eval"}
+            </span>
+          </Badge>
+        </div>
 
-                          {item.summary.length > 0 && (
-                            <ul className="mt-3 space-y-1.5 text-[13px] leading-relaxed text-neutral-700 dark:text-neutral-300 sm:text-sm">
-                              {item.summary.map((line, idx) => (
-                                <li key={idx} className="flex items-start gap-2">
-                                  <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" />
-                                  <span>{line}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-
-                          {/* Credibility & Evidence Assessment Panel */}
-                          <div className="inset-panel mt-3.5 space-y-1.5 rounded-2xl p-3 text-xs text-neutral-700 dark:text-neutral-300">
-                            <p>
-                              <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                                Core Claim:{" "}
-                              </span>
-                              {rumor.claim}
-                            </p>
-                            {rumor.impact && (
-                              <p>
-                                <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                                  Why It Matters:{" "}
-                                </span>
-                                {rumor.impact}
-                              </p>
-                            )}
-                            <p>
-                              <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                                Evidence / Basis:{" "}
-                              </span>
-                              {rumor.evidenceSummary}
-                            </p>
-                            <p className="text-neutral-600 dark:text-neutral-400">
-                              <span className="font-semibold text-neutral-800 dark:text-neutral-200">
-                                Caveat / Unconfirmed:{" "}
-                              </span>
-                              {rumor.caveat}
-                            </p>
-                          </div>
-
-                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-white/[0.08] dark:text-neutral-300">
-                                {CATEGORY_LABELS[item.category]}
-                              </span>
-                              <span
-                                translate="no"
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                                  rumor.evaluatedBy !== "rule"
-                                    ? "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                                    : "bg-black/[0.05] text-neutral-600 dark:bg-white/[0.08] dark:text-neutral-300"
-                                }`}
-                              >
-                                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                                {rumor.evaluatedBy === "openrouter"
-                                  ? `Evaluated by OpenRouter (${rumor.model ?? evaluatorModel})`
-                                  : rumor.evaluatedBy === "gemini"
-                                    ? `Evaluated by Gemini (${rumor.model ?? evaluatorModel})`
-                                    : "Heuristic Eval"}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {(item.corroboratingSources?.length ?? 1) > 1 ? (
-                                item.corroboratingSources!.map((src, idx) => (
-                                  <a
-                                    key={`${src.sourceId}-${idx}`}
-                                    href={src.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    translate="no"
-                                    title={src.title}
-                                    className="inline-flex min-h-[40px] sm:min-h-[32px] items-center gap-1 rounded-lg bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:hover:bg-indigo-400/25"
-                                  >
-                                    <span>{src.sourceName}</span>
-                                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                  </a>
-                                ))
-                              ) : (
-                                <a
-                                  href={item.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-white/[0.08]"
-                                >
-                                  <span>Read Source</span>
-                                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        </article>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {corroborations.length > 1 ? (
+            corroborations.map((src, idx) => (
+              <a
+                key={`${src.sourceId}-${idx}`}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                translate="no"
+                title={src.title}
+                className={CORROBORATION_LINK}
+              >
+                <span>{src.sourceName}</span>
+                <ExternalLink aria-hidden="true" className="h-3 w-3" />
+              </a>
+            ))
+          ) : (
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(SOURCE_LINK, "text-tone-caution-fg hover:bg-tone-caution-bg")}
+            >
+              <span>Read Source</span>
+              <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+      </div>
+    </article>
   );
 });
 
-
-export const OfficialCard = memo(function OfficialCard({ item }: { item: UpdateItem }) {
-  const imp = IMPORTANCE_STYLES[item.importance];
+export const OfficialCard = memo(function OfficialCard({
+  item,
+}: {
+  item: UpdateItem;
+}) {
+  const imp = IMPORTANCE[item.importance];
   return (
-      <article
-                        className="feed-card-official rounded-2xl p-4 transition duration-200 hover:shadow-[0_10px_28px_-14px_rgba(37,99,235,0.35)] sm:p-5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              translate="no"
-                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${imp.className}`}
-                            >
-                              {imp.label}
-                            </span>
-                            {isPrereleaseItem(item) && (
-                              <span className="inline-flex items-center rounded-md bg-violet-500/10 px-2 py-0.5 text-[11px] font-bold tracking-wide text-violet-700 ring-1 ring-violet-500/20 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-400/25">
-                                PRE-RELEASE
-                              </span>
-                            )}
-                            <span
-                              translate="no"
-                              className="rounded-md bg-neutral-900 px-2 py-0.5 text-[11px] font-semibold text-white dark:bg-white/[0.14] dark:text-neutral-100"
-                            >
-                              {item.vendor}
-                            </span>
-                            <span
-                              translate="no"
-                              className="text-xs font-medium text-neutral-600 dark:text-neutral-400"
-                            >
-                              {item.vendor !== item.sourceName ? item.sourceName : null}
-                            </span>
-                          </div>
+    <article className={cn(CARD_CLASS, "rail-accent")}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={imp.tone}>
+            <span translate="no">{imp.label}</span>
+          </Badge>
+          {isPrereleaseItem(item) ? (
+            <Badge tone="violet">PRE-RELEASE</Badge>
+          ) : null}
+          <Badge tone="neutral">
+            <span translate="no">{item.vendor}</span>
+          </Badge>
+          {item.vendor !== item.sourceName ? (
+            <span translate="no" className="text-xs text-ink-subtle">
+              {item.sourceName}
+            </span>
+          ) : null}
+        </div>
+        <RelativeTime iso={item.publishedAt} className="text-[11px] text-ink-subtle" />
+      </div>
 
-                          <RelativeTime iso={item.publishedAt} className="text-xs text-neutral-600 dark:text-neutral-400" />
-                        </div>
+      <Headline item={item} />
+      <Bullets lines={item.summary} tone="accent" />
 
-                        <h2 className="mt-2.5 text-base font-bold leading-snug text-neutral-900 dark:text-neutral-50 sm:text-[17px]">
-                          {item.headline}
-                        </h2>
+      {item.devImpact && !isGenericDevImpact(item.devImpact) ? (
+        <div className="inset-panel mt-3 rounded-md px-3 py-2 text-xs text-ink-muted">
+          <strong className="font-semibold text-ink">Developer Note: </strong>
+          {item.devImpact}
+        </div>
+      ) : null}
 
-                        {item.headline !== item.title && (
-                          <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                            {item.title}
-                          </p>
-                        )}
+      <div className={FOOTER_CLASS}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone="neutral">{CATEGORY_LABELS[item.category]}</Badge>
+          {item.audiences.includes("developer") ? (
+            <Badge tone="sky">Developers</Badge>
+          ) : null}
+          {item.audiences.includes("general") ? (
+            <Badge tone="violet">General</Badge>
+          ) : null}
+        </div>
 
-                        {item.summary.length > 0 && (
-                          <ul className="mt-3 space-y-1.5 text-[13px] leading-relaxed text-neutral-700 dark:text-neutral-300 sm:text-sm">
-                            {item.summary.map((line, idx) => (
-                              <li key={idx} className="flex items-start gap-2">
-                                <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
-                                <span>{line}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {item.devImpact && !isGenericDevImpact(item.devImpact) && (
-                          <div className="inset-panel mt-3 rounded-2xl px-3 py-2 text-xs text-neutral-600 dark:text-neutral-300">
-                            <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                              Developer Note:{" "}
-                            </span>
-                            {item.devImpact}
-                          </div>
-                        )}
-
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-white/[0.08] dark:text-neutral-300">
-                              {CATEGORY_LABELS[item.category]}
-                            </span>
-                            {item.audiences.includes("developer") && (
-                              <span className="rounded-full bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
-                                Developers
-                              </span>
-                            )}
-                            {item.audiences.includes("general") && (
-                              <span className="rounded-full bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
-                                General
-                              </span>
-                            )}
-                          </div>
-
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-400/15"
-                          >
-                            <span>Read Source</span>
-                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          </a>
-                        </div>
-                      </article>
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={SOURCE_LINK}
+        >
+          <span>Read Source</span>
+          <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+        </a>
+      </div>
+    </article>
   );
 });

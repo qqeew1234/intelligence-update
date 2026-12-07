@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Cpu, Monitor, Moon, Radio, Sparkles, Sun } from "lucide-react";
 import { RelativeTime } from "./FeedTime";
+import { Button, cn, segmentClass } from "./ui";
 import type { Domain } from "@/lib/types";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -21,6 +22,12 @@ interface FeedHeaderProps {
   activeTotal: number;
 }
 
+const THEME_OPTIONS = [
+  { id: "system", label: "Auto", icon: Monitor },
+  { id: "light", label: "Light", icon: Sun },
+  { id: "dark", label: "Dark", icon: Moon },
+] as const;
+
 export function FeedHeader({
   domain,
   initialVendor,
@@ -35,149 +42,121 @@ export function FeedHeader({
   activeTotal,
 }: FeedHeaderProps) {
   return (
-    <header className="mx-auto max-w-4xl px-4 pt-6 pb-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <img
-              src="/pulse.svg?v=6"
-              alt="Pulse"
-              width={36}
-              height={36}
-              className="h-8 w-8 shrink-0 rounded-lg shadow-xs sm:h-9 sm:w-9"
-            />
-            {initialVendor ? (
-              <Link
-                href={domain === "hardware" ? "/compute" : "/ai"}
-                translate="no"
-                className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 sm:text-2xl"
-              >
-                Pulse
-              </Link>
-            ) : (
-              <h1
-                translate="no"
-                className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 sm:text-2xl"
-              >
-                Pulse
-              </h1>
-            )}
-            <nav
-              aria-label="Feed domain"
-              className="inset-panel inline-flex items-center rounded-xl p-1"
+    <header className="mx-auto max-w-[960px] px-4 pb-3 pt-4 sm:pt-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img
+            src="/pulse.svg?v=6"
+            alt="Pulse"
+            width={32}
+            height={32}
+            className="h-8 w-8 shrink-0"
+          />
+          {initialVendor ? (
+            <Link
+              href={domain === "hardware" ? "/compute" : "/ai"}
+              translate="no"
+              className="text-xl font-bold tracking-tight text-ink sm:text-2xl"
             >
-              <Link
-                href="/ai"
-                translate="no"
-                aria-current={domain === "ai" ? "page" : undefined}
-                className={`inline-flex min-h-[44px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  domain === "ai"
-                    ? "bg-white text-neutral-900 shadow-xs dark:bg-white/[0.14] dark:text-white"
-                    : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>AI</span>
-              </Link>
-              <Link
-                href="/compute"
-                translate="no"
-                aria-current={domain === "hardware" ? "page" : undefined}
-                className={`inline-flex min-h-[44px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  domain === "hardware"
-                    ? "bg-white text-neutral-900 shadow-xs dark:bg-white/[0.14] dark:text-white"
-                    : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-                }`}
-              >
-                <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Compute</span>
-              </Link>
-            </nav>
-          </div>
+              Pulse
+            </Link>
+          ) : (
+            <h1
+              translate="no"
+              className="text-xl font-bold tracking-tight text-ink sm:text-2xl"
+            >
+              Pulse
+            </h1>
+          )}
+
+          <nav
+            aria-label="Feed domain"
+            className="inset-panel inline-flex items-center rounded-md p-0.5"
+          >
+            <Link
+              href="/ai"
+              translate="no"
+              aria-current={domain === "ai" ? "page" : undefined}
+              className={segmentClass(domain === "ai")}
+            >
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>AI</span>
+            </Link>
+            <Link
+              href="/compute"
+              translate="no"
+              aria-current={domain === "hardware" ? "page" : undefined}
+              className={segmentClass(domain === "hardware")}
+            >
+              <Cpu aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Compute</span>
+            </Link>
+          </nav>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <Button
             onClick={onOpenSources}
             aria-haspopup="dialog"
             aria-expanded={sourcesOpen}
-            className="surface-card inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-white/90 dark:text-neutral-200 dark:hover:bg-white/[0.12]"
           >
-            <Radio
-              aria-hidden="true"
-              className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
-            />
-            <span>Sources ({sourcesCount})</span>
-          </button>
+            <Radio aria-hidden="true" className="h-3.5 w-3.5 text-success" />
+            <span>
+              Sources (<span translate="no">{sourcesCount}</span>)
+            </span>
+          </Button>
 
           <div
             role="group"
             aria-label="Theme mode"
-            className="inset-panel inline-flex items-center rounded-xl p-1"
+            className="inset-panel inline-flex items-center rounded-md p-0.5"
           >
-            {(
-              [
-                { id: "system", label: "Auto", icon: Monitor },
-                { id: "light", label: "Light", icon: Sun },
-                { id: "dark", label: "Dark", icon: Moon },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => {
-              const active = theme === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSelectTheme(id)}
-                  aria-pressed={active}
-                  title={`Theme: ${label}`}
-                  className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                    active
-                      ? "bg-white text-neutral-900 shadow-xs dark:bg-white/[0.14] dark:text-white"
-                      : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+            {THEME_OPTIONS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onSelectTheme(id)}
+                aria-pressed={theme === id}
+                title={`Theme: ${label}`}
+                className={segmentClass(theme === id)}
+              >
+                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Compact Meta Row */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-ink-subtle">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
             Last checked:{" "}
             <RelativeTime
               iso={lastSyncedAt}
-              className="font-medium text-neutral-800 dark:text-neutral-200"
+              className="font-medium text-ink-muted"
             />
           </span>
-          <span className="inline-flex items-center gap-1.5 text-neutral-600 dark:text-neutral-400">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-            />
-            <span>Auto-sync every 30m · Auto-refresh every 5m</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-sm bg-success" />
+            <span>Auto-sync 30m · Auto-refresh 5m</span>
           </span>
         </div>
         <span aria-live="polite" aria-atomic="true">
           Showing{" "}
-          <strong translate="no" className="font-semibold text-neutral-900 dark:text-neutral-100">
+          <strong translate="no" className="font-semibold text-ink">
             {visibleCount}
           </strong>{" "}
           of{" "}
-          <span translate="no" className="font-medium text-neutral-700 dark:text-neutral-300">
+          <span translate="no" className="font-medium text-ink-muted">
             {filteredCount}
-          </span>{" "}matching
-          {filteredCount !== activeTotal && (
-            <span translate="no" className="text-neutral-600 dark:text-neutral-400">
-              {" "}({activeTotal} in feed)
+          </span>
+          {filteredCount !== activeTotal ? (
+            <span translate="no" className="text-ink-subtle">
+              {" "}
+              ({activeTotal} in feed)
             </span>
-          )}
+          ) : null}
         </span>
       </div>
     </header>
