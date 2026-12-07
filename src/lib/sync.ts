@@ -300,18 +300,73 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
 
   const llmBudgetItems = newRumors.slice(0, maxLlmRumors);
   const overflowRumorItems = newRumors.slice(maxLlmRumors);
-  const recentRumorsContext = buildRecentRumorContext(existingById.values());
 
-  // Stage 2: LLM synthesis + semantic cross-source clustering
+  // Gather older rule-evaluated rumors upfront so new + upgrade items share one
+  // evaluateRumorBatch run (fewer OpenRouter requests and shared RPM pacing/circuit breaker).
+  const remainingBudget = Math.max(0, maxLlmRumors - llmBudgetItems.length);
+  const upgradeEntries: Array<{ source: SourceConfig; candidate: RawCandidate }> = [];
+  const upgradeIds = new Set<string>();
+  const priorById = new Map<string, UpdateItem>();
+  const upgradeIdByUrl = new Map<string, string>();
+
+  if (canUseLlm && remainingBudget > 0 && (track === "all" || track === "rumor")) {
+    const sourceMap = new Map(domainSources.map((s) => [s.id, s]));
+    const upgradeLimit = Math.min(MAX_UPGRADE_RUMORS_PER_SYNC, remainingBudget);
+    const toUpgrade = Array.from(existingById.values())
+      .filter((u) => u.track === "rumor" && u.evaluatedBy === "rule")
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .slice(0, upgradeLimit);
+
+    for (const item of toUpgrade) {
+      const src = sourceMap.get(item.sourceId);
+      if (!src) continue;
+      upgradeIds.add(item.id);
+      priorById.set(item.id, item);
+      upgradeIdByUrl.set(item.url, item.id);
+      upgradeEntries.push({
+        source: src,
+        candidate: {
+          externalId: item.id,
+          title: item.title,
+          url: item.url,
+          publishedAt: item.publishedAt,
+          rawText: [item.headline, ...item.summary, item.rumor?.evidenceSummary ?? ""]
+            .filter(Boolean)
+            .join("\n"),
+          contentHash: item.id,
+        },
+      });
+    }
+  }
+
+  const recentRumorsContext = buildRecentRumorContext(existingById.values(), upgradeIds);
+
+  // Stage 2: LLM synthesis + semantic cross-source clustering (unified new + upgrade batch)
   const primaryEval = await evaluateRumorBatch(
-    llmBudgetItems,
+    [...llmBudgetItems, ...upgradeEntries],
     canUseLlm,
     recentRumorsContext,
     domain
   );
   const overflowEval = await evaluateRumorBatch(overflowRumorItems, false, [], domain);
 
-  for (const item of [...primaryEval.items, ...overflowEval.items]) {
+  for (const item of primaryEval.items) {
+    if (upgradeIds.has(item.id)) {
+      const prior = priorById.get(item.id);
+      if (prior?.corroboratingSources && prior.corroboratingSources.length > 1) {
+        item.corroboratingSources = prior.corroboratingSources;
+        if (item.rumor) {
+          item.rumor.evidenceBasis = "multiple_reports";
+        }
+      }
+      existingById.set(item.id, item);
+    } else {
+      existingById.set(item.id, item);
+      totalNew++;
+    }
+  }
+
+  for (const item of overflowEval.items) {
     existingById.set(item.id, item);
     totalNew++;
   }
@@ -332,92 +387,18 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
         merge.updatedRumor,
         merge.updatedSummary
       );
-      if (added) mergedDuplicatesCount++;
-    }
-  }
-
-  let rumorsEvaluatedCount = primaryEval.llmEvaluatedCount;
-  let rumorModel = primaryEval.modelUsed;
-
-  // If LLM evaluation is enabled and budget remains, upgrade up to 12 older rule-evaluated rumors.
-  const remainingBudget = Math.max(0, maxLlmRumors - llmBudgetItems.length);
-  if (canUseLlm && remainingBudget > 0 && (track === "all" || track === "rumor")) {
-    const sourceMap = new Map(domainSources.map((s) => [s.id, s]));
-    const upgradeLimit = Math.min(MAX_UPGRADE_RUMORS_PER_SYNC, remainingBudget);
-    const toUpgrade = Array.from(existingById.values())
-      .filter((u) => u.track === "rumor" && u.evaluatedBy === "rule")
-      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
-      .slice(0, upgradeLimit);
-
-    if (toUpgrade.length > 0) {
-      const upgradeIds = new Set(toUpgrade.map((u) => u.id));
-      const upgradeEntries: Array<{ source: SourceConfig; candidate: RawCandidate }> = [];
-      const priorById = new Map<string, UpdateItem>();
-
-      for (const item of toUpgrade) {
-        const src = sourceMap.get(item.sourceId);
-        if (!src) continue;
-        priorById.set(item.id, item);
-        upgradeEntries.push({
-          source: src,
-          candidate: {
-            externalId: item.id,
-            title: item.title,
-            url: item.url,
-            publishedAt: item.publishedAt,
-            rawText: [item.headline, ...item.summary, item.rumor?.evidenceSummary ?? ""]
-              .filter(Boolean)
-              .join("\n"),
-            contentHash: item.id,
-          },
-        });
-      }
-
-      if (upgradeEntries.length > 0) {
-        const contextExcludingUpgrades = buildRecentRumorContext(
-          existingById.values(),
-          upgradeIds
-        );
-        const upgraded = await evaluateRumorBatch(
-          upgradeEntries,
-          true,
-          contextExcludingUpgrades,
-          domain
-        );
-
-        for (const item of upgraded.items) {
-          const prior = priorById.get(item.id);
-          if (prior?.corroboratingSources && prior.corroboratingSources.length > 1) {
-            item.corroboratingSources = prior.corroboratingSources;
-            if (item.rumor) {
-              item.rumor.evidenceBasis = "multiple_reports";
-            }
-          }
-          existingById.set(item.id, item);
-        }
-
-        for (const merge of upgraded.merges) {
-          const target = existingById.get(merge.targetId);
-          if (target) {
-            mergeCorroboratingSource(
-              target,
-              merge.source,
-              merge.updatedRumor,
-              merge.updatedSummary
-            );
-            existingById.delete(
-              upgradeEntries.find((e) => e.candidate.url === merge.source.url)?.candidate
-                .externalId ?? ""
-            );
-            mergedDuplicatesCount++;
-          }
-        }
-
-        rumorsEvaluatedCount += upgraded.llmEvaluatedCount;
-        rumorModel = rumorModel ?? upgraded.modelUsed;
+      const upgradedDuplicateId = upgradeIdByUrl.get(merge.source.url);
+      if (upgradedDuplicateId && upgradedDuplicateId !== target.id) {
+        existingById.delete(upgradedDuplicateId);
+        mergedDuplicatesCount++;
+      } else if (added) {
+        mergedDuplicatesCount++;
       }
     }
   }
+
+  const rumorsEvaluatedCount = primaryEval.llmEvaluatedCount;
+  const rumorModel = primaryEval.modelUsed;
 
   const allItems = Array.from(existingById.values())
     .map((item) => normalizeStoredOfficialItem(item))

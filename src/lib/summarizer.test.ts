@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   buildOfficialItem,
+  DEFAULT_OPENROUTER_FALLBACK_MODELS,
   DEFAULT_OPENROUTER_RUMOR_MODEL,
   evaluateRumorBatch,
   GEMINI_RUMOR_EVAL_ENABLED,
   getRumorEvaluatorInfo,
   OPENROUTER_API_URL,
+  OPENROUTER_AUTO_FREE_MODEL,
+  resolveOpenRouterFallbackModels,
   resolveOpenRouterFreeModel,
 } from "./summarizer";
 import type { RawCandidate, SourceConfig } from "./types";
@@ -34,6 +37,44 @@ function candidate(title: string, rawText: string): RawCandidate {
     rawText,
     contentHash: "fixture",
   };
+}
+
+function sampleEvalItem(id: string, headline = "Synthesized headline") {
+  return {
+    id,
+    is_relevant: true,
+    duplicateOfId: "",
+    vendor: "OpenAI",
+    headline,
+    summary: ["Concrete synthesized point 1.", "Concrete synthesized point 2."],
+    importance: "minor",
+    audiences: ["developer", "general"],
+    category: "new_feature",
+    rumorType: "unreleased_leak",
+    credibility: "high",
+    credibilityScore: 82,
+    evidenceBasis: "code_or_ui_artifact",
+    claim: "Core unconfirmed claim.",
+    impact: "Why it matters.",
+    evidenceSummary: "Verifiable client-side artifact observed.",
+    caveat: "Awaiting official confirmation.",
+  };
+}
+
+function makeSseResponse(lines: string[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const line of lines) {
+        controller.enqueue(encoder.encode(`${line}\n`));
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
 }
 
 test("buildOfficialItem strips release-note boilerplate from summaries", () => {
@@ -107,16 +148,39 @@ async function withEnv(
   }
 }
 
-test("resolveOpenRouterFreeModel enforces free-only models and coerces openrouter/auto or paid slugs", () => {
-  assert.equal(resolveOpenRouterFreeModel(undefined), DEFAULT_OPENROUTER_RUMOR_MODEL);
-  assert.equal(resolveOpenRouterFreeModel(""), DEFAULT_OPENROUTER_RUMOR_MODEL);
-  assert.equal(resolveOpenRouterFreeModel("openrouter/auto"), DEFAULT_OPENROUTER_RUMOR_MODEL);
+test("resolveOpenRouterFreeModel enforces free-only models and allows stealth/tinsel-alpha", () => {
+  assert.equal(resolveOpenRouterFreeModel(undefined), OPENROUTER_AUTO_FREE_MODEL);
+  assert.equal(resolveOpenRouterFreeModel(""), OPENROUTER_AUTO_FREE_MODEL);
+  assert.equal(resolveOpenRouterFreeModel("openrouter/auto"), OPENROUTER_AUTO_FREE_MODEL);
   assert.equal(resolveOpenRouterFreeModel("openrouter/free"), "openrouter/free");
+  assert.equal(resolveOpenRouterFreeModel("stealth/tinsel-alpha"), "stealth/tinsel-alpha");
   assert.equal(
     resolveOpenRouterFreeModel("google/gemma-4-26b-a4b-it:free"),
     "google/gemma-4-26b-a4b-it:free"
   );
-  assert.equal(resolveOpenRouterFreeModel("openai/gpt-4o"), DEFAULT_OPENROUTER_RUMOR_MODEL);
+  assert.equal(resolveOpenRouterFreeModel("openai/gpt-4o"), OPENROUTER_AUTO_FREE_MODEL);
+});
+
+test("resolveOpenRouterFallbackModels prioritizes specified free models and keeps openrouter/free last", () => {
+  assert.deepEqual(resolveOpenRouterFallbackModels(), [
+    "stealth/tinsel-alpha",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "openrouter/free",
+  ]);
+  assert.deepEqual(DEFAULT_OPENROUTER_FALLBACK_MODELS, [
+    "stealth/tinsel-alpha",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "openrouter/free",
+  ]);
+
+  assert.deepEqual(
+    resolveOpenRouterFallbackModels(
+      "openrouter/free, openai/gpt-4o, stealth/tinsel-alpha, nvidia/nemotron-3.5-super-vl:free, stealth/tinsel-alpha"
+    ),
+    ["stealth/tinsel-alpha", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]
+  );
 });
 
 test("legacy Gemini evaluation is disabled when only GEMINI_API_KEY is configured", async () => {
@@ -133,6 +197,7 @@ test("legacy Gemini evaluation is disabled when only GEMINI_API_KEY is configure
     await withEnv(
       {
         OPENROUTER_API_KEY: undefined,
+        OPENROUTER_RUMOR_MODELS: undefined,
         OPENROUTER_RUMOR_MODEL: undefined,
         GEMINI_API_KEY: "test-gemini-key",
       },
@@ -141,6 +206,7 @@ test("legacy Gemini evaluation is disabled when only GEMINI_API_KEY is configure
         assert.deepEqual(info, {
           mode: "rule",
           model: DEFAULT_OPENROUTER_RUMOR_MODEL,
+          fallbackModels: [...DEFAULT_OPENROUTER_FALLBACK_MODELS],
         });
 
         const result = await evaluateRumorBatch(
@@ -170,64 +236,70 @@ test("legacy Gemini evaluation is disabled when only GEMINI_API_KEY is configure
   }
 });
 
-test("getRumorEvaluatorInfo prefers OpenRouter free router even when GEMINI_API_KEY is also set", async () => {
+test("getRumorEvaluatorInfo prefers OpenRouter fallback chain even when GEMINI_API_KEY is set", async () => {
   await withEnv(
     {
       OPENROUTER_API_KEY: "test-openrouter-key",
-      OPENROUTER_RUMOR_MODEL: "openrouter/auto",
+      OPENROUTER_RUMOR_MODELS: undefined,
+      OPENROUTER_RUMOR_MODEL: undefined,
       GEMINI_API_KEY: "test-gemini-key",
     },
     async () => {
       const info = await getRumorEvaluatorInfo();
       assert.deepEqual(info, {
         mode: "openrouter",
-        model: "openrouter/free",
+        model: "stealth/tinsel-alpha",
+        fallbackModels: [...DEFAULT_OPENROUTER_FALLBACK_MODELS],
       });
     }
   );
 });
 
-test("evaluateRumorBatch routes through openrouter/free with max_price=0 and records routed model", async () => {
+test("evaluateRumorBatch omits response_format for nemotron-3-ultra and walks fallback chain to openrouter/free", async () => {
   const originalFetch = globalThis.fetch;
   const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     requests.push({ url, body });
 
+    const model = String(body.model);
+    if (model === "stealth/tinsel-alpha") {
+      return new Response(JSON.stringify({ error: { message: "upstream unavailable" } }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (model === "nvidia/nemotron-3-ultra-550b-a55b:free") {
+      // Simulate HTTP 200 with empty content (soft failure -> must fall back)
+      return new Response(
+        JSON.stringify({
+          model,
+          choices: [{ message: { content: "" } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (model === "nvidia/nemotron-3.5-super-vl:free") {
+      // Simulate invalid JSON (soft failure -> must fall back to openrouter/free)
+      return new Response(
+        JSON.stringify({
+          model,
+          choices: [{ message: { content: "not valid json" } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
     return new Response(
       JSON.stringify({
-        model: "nvidia/nemotron-3.5-lightning:free",
+        model: "google/gemma-4-26b-a4b-it:free",
         choices: [
           {
             message: {
-              content: JSON.stringify({
-                items: [
-                  {
-                    id: "rumor-1",
-                    is_relevant: true,
-                    duplicateOfId: "",
-                    vendor: "OpenAI",
-                    headline: "OpenAI web client tests new agent workspace flag",
-                    summary: [
-                      "Feature flag discovered in production JS bundle.",
-                      "Points to staged rollout for multi-step workspace tasks.",
-                    ],
-                    importance: "minor",
-                    audiences: ["developer", "general"],
-                    category: "new_feature",
-                    rumorType: "unreleased_leak",
-                    credibility: "high",
-                    credibilityScore: 82,
-                    evidenceBasis: "code_or_ui_artifact",
-                    claim: "OpenAI is testing a new agent workspace feature in its web client.",
-                    impact: "Could streamline multi-step workflows if released broadly.",
-                    evidenceSummary: "Verifiable client-side feature flag strings observed.",
-                    caveat: "Staged flags may change or be removed before launch.",
-                  },
-                ],
-              }),
+              content: JSON.stringify({ items: [sampleEvalItem("rumor-1")] }),
             },
           },
         ],
@@ -240,8 +312,8 @@ test("evaluateRumorBatch routes through openrouter/free with max_price=0 and rec
     await withEnv(
       {
         OPENROUTER_API_KEY: "test-openrouter-key",
-        OPENROUTER_RUMOR_MODEL: "openrouter/auto",
-        GEMINI_API_KEY: "test-gemini-key",
+        OPENROUTER_RUMOR_MODELS: undefined,
+        OPENROUTER_RUMOR_MODEL: undefined,
       },
       async () => {
         const result = await evaluateRumorBatch(
@@ -254,23 +326,53 @@ test("evaluateRumorBatch routes through openrouter/free with max_price=0 and rec
               },
             },
           ],
-          true
+          true,
+          [],
+          "ai",
+          {
+            minRequestIntervalMs: 0,
+            warmupRetryDelayMs: 0,
+            sleep: async () => {},
+          }
         );
 
-        assert.equal(requests.length, 1);
-        assert.equal(requests[0].url, OPENROUTER_API_URL);
-        assert.equal(requests[0].body.model, "openrouter/free");
-        assert.deepEqual(requests[0].body.provider, {
-          max_price: { prompt: 0, completion: 0 },
-        });
+        // 1st model tried twice (initial + 1 warmup retry), then 2nd, 3rd, 4th (openrouter/free)
+        assert.deepEqual(
+          requests.map((r) => r.body.model),
+          [
+            "stealth/tinsel-alpha",
+            "stealth/tinsel-alpha",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "openrouter/free",
+          ]
+        );
+
+        for (const req of requests) {
+          assert.equal(req.url, OPENROUTER_API_URL);
+          assert.equal(req.body.stream, true);
+          assert.deepEqual(req.body.provider, {
+            max_price: { prompt: 0, completion: 0 },
+          });
+          assert.deepEqual(req.body.reasoning, { effort: "low" });
+        }
+
+        // stealth/tinsel-alpha & nemotron-3.5-super-vl send json_schema; nemotron-3-ultra omits response_format
+        assert.equal(
+          (requests[0].body.response_format as { type?: string } | undefined)?.type,
+          "json_schema"
+        );
+        assert.equal(requests[2].body.response_format, undefined);
+        assert.equal(
+          (requests[3].body.response_format as { type?: string } | undefined)?.type,
+          "json_schema"
+        );
+
         assert.equal(result.llmEvaluatedCount, 1);
         assert.equal(result.geminiEvaluatedCount, 0);
-        assert.equal(result.modelUsed, "nvidia/nemotron-3.5-lightning:free");
-        assert.equal(result.items.length, 1);
+        assert.equal(result.modelUsed, "google/gemma-4-26b-a4b-it:free");
         assert.equal(result.items[0].evaluatedBy, "openrouter");
-        assert.equal(result.items[0].rumor?.evaluatedBy, "openrouter");
-        assert.equal(result.items[0].rumor?.model, "nvidia/nemotron-3.5-lightning:free");
-        assert.equal(result.items[0].rumor?.credibilityScore, 82);
+        assert.equal(result.items[0].rumor?.model, "google/gemma-4-26b-a4b-it:free");
       }
     );
   } finally {
@@ -278,34 +380,165 @@ test("evaluateRumorBatch routes through openrouter/free with max_price=0 and rec
   }
 });
 
-test("evaluateRumorBatch retries with json_object when json_schema returns 400 while preserving max_price=0", async () => {
+test("evaluateRumorBatch retries once on initial cold-start failure and succeeds on 1st priority model", async () => {
   const originalFetch = globalThis.fetch;
-  const responseFormats: string[] = [];
-  const providers: unknown[] = [];
+  let attempts = 0;
+  const sleeps: number[] = [];
+
+  globalThis.fetch = (async () => {
+    attempts++;
+    if (attempts === 1) {
+      throw new TypeError("socket hang up");
+    }
+    return makeSseResponse([
+      ": OPENROUTER PROCESSING",
+      `data: ${JSON.stringify({ model: "stealth/tinsel-alpha", choices: [{ delta: { reasoning: "Evaluating candidate..." } }] })}`,
+      `data: ${JSON.stringify({ model: "stealth/tinsel-alpha", choices: [{ delta: { content: '{"items":[' } }] })}`,
+      `data: ${JSON.stringify({ model: "stealth/tinsel-alpha", choices: [{ delta: { content: `${JSON.stringify(sampleEvalItem("rumor-sse", "SSE headline"))}]}` } }] })}`,
+      "data: [DONE]",
+    ]);
+  }) as typeof fetch;
+
+  try {
+    await withEnv(
+      {
+        OPENROUTER_API_KEY: "test-openrouter-key",
+        OPENROUTER_RUMOR_MODELS: undefined,
+        OPENROUTER_RUMOR_MODEL: undefined,
+      },
+      async () => {
+        const result = await evaluateRumorBatch(
+          [
+            {
+              source: rumorSource,
+              candidate: {
+                ...candidate("SSE test", "Testing streaming response"),
+                externalId: "rumor-sse",
+              },
+            },
+          ],
+          true,
+          [],
+          "ai",
+          {
+            minRequestIntervalMs: 0,
+            warmupRetryDelayMs: 2500,
+            sleep: async (ms) => {
+              sleeps.push(ms);
+            },
+          }
+        );
+
+        assert.equal(attempts, 2);
+        assert.deepEqual(sleeps, [2500]);
+        assert.equal(result.llmEvaluatedCount, 1);
+        assert.equal(result.modelUsed, "stealth/tinsel-alpha");
+        assert.equal(result.items[0].headline, "SSE headline");
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("evaluateRumorBatch aborts hung SSE stream (comments only) on TTFT timeout and falls back", async () => {
+  const originalFetch = globalThis.fetch;
+  const modelsTried: string[] = [];
 
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body ?? "{}")) as {
-      response_format?: { type?: string };
-      provider?: unknown;
-    };
-    responseFormats.push(body.response_format?.type ?? "");
-    providers.push(body.provider);
+    const body = JSON.parse(String(init?.body ?? "{}")) as { model: string };
+    modelsTried.push(body.model);
 
-    if (responseFormats.length === 1) {
-      return new Response(JSON.stringify({ error: { message: "json_schema unsupported" } }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
+    if (body.model === "stealth/tinsel-alpha") {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(": OPENROUTER PROCESSING\n\n"));
+          init?.signal?.addEventListener("abort", () => {
+            controller.error(init.signal?.reason ?? new Error("aborted"));
+          });
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
       });
     }
 
+    return makeSseResponse([
+      `data: ${JSON.stringify({ model: body.model, choices: [{ delta: { content: JSON.stringify({ items: [sampleEvalItem("rumor-ttft", "Recovered via fallback")] }) } }] })}`,
+      "data: [DONE]",
+    ]);
+  }) as typeof fetch;
+
+  try {
+    await withEnv(
+      {
+        OPENROUTER_API_KEY: "test-openrouter-key",
+        OPENROUTER_RUMOR_MODELS: "stealth/tinsel-alpha,nvidia/nemotron-3.5-super-vl:free",
+        OPENROUTER_RUMOR_MODEL: undefined,
+      },
+      async () => {
+        const result = await evaluateRumorBatch(
+          [
+            {
+              source: rumorSource,
+              candidate: {
+                ...candidate("Hung cold start", "Testing TTFT abort"),
+                externalId: "rumor-ttft",
+              },
+            },
+          ],
+          true,
+          [],
+          "ai",
+          {
+            ttftTimeoutMs: 40,
+            idleTimeoutMs: 200,
+            totalTimeoutMs: 1000,
+            minRequestIntervalMs: 0,
+            warmupRetryDelayMs: 0,
+            sleep: async () => {},
+          }
+        );
+
+        assert.deepEqual(modelsTried, [
+          "stealth/tinsel-alpha",
+          "stealth/tinsel-alpha",
+          "nvidia/nemotron-3.5-super-vl:free",
+        ]);
+        assert.equal(result.llmEvaluatedCount, 1);
+        assert.equal(result.modelUsed, "nvidia/nemotron-3.5-super-vl:free");
+        assert.equal(result.items[0].headline, "Recovered via fallback");
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("evaluateRumorBatch enforces 20 RPM pacing, respects 429 Retry-After, and honors per-run request cap", async () => {
+  const originalFetch = globalThis.fetch;
+  const sleepCalls: number[] = [];
+  let fakeNow = 1_000_000;
+  let fetchCount = 0;
+
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    fetchCount++;
+    const body = JSON.parse(String(init?.body ?? "{}")) as { model: string };
+    if (body.model === "stealth/tinsel-alpha") {
+      return new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "5" },
+      });
+    }
     return new Response(
       JSON.stringify({
-        model: "google/gemma-4-26b-a4b-it:free",
+        model: body.model,
         choices: [
           {
             message: {
-              content:
-                '```json\n{"items":[{"id":"rumor-2","is_relevant":true,"duplicateOfId":"","vendor":"Google","headline":"Gemma 4 quantization test spotted","summary":["Early benchmark log surfaced."],"importance":"minor","audiences":["developer"],"category":"research","rumorType":"community_buzz","credibility":"medium","credibilityScore":64,"evidenceBasis":"single_source","claim":"New quantization test observed.","impact":"Could improve local inference efficiency.","evidenceSummary":"Single community report.","caveat":"Awaiting official confirmation."}]}\n```',
+              content: JSON.stringify({ items: [sampleEvalItem("rumor-rpm")] }),
             },
           },
         ],
@@ -318,7 +551,8 @@ test("evaluateRumorBatch retries with json_object when json_schema returns 400 w
     await withEnv(
       {
         OPENROUTER_API_KEY: "test-openrouter-key",
-        OPENROUTER_RUMOR_MODEL: "openrouter/free",
+        OPENROUTER_RUMOR_MODELS: "stealth/tinsel-alpha,nvidia/nemotron-3.5-super-vl:free",
+        OPENROUTER_RUMOR_MODEL: undefined,
       },
       async () => {
         const result = await evaluateRumorBatch(
@@ -326,22 +560,54 @@ test("evaluateRumorBatch retries with json_object when json_schema returns 400 w
             {
               source: rumorSource,
               candidate: {
-                ...candidate("Gemma 4 quantization test", "Community benchmark post"),
-                externalId: "rumor-2",
+                ...candidate("Rate limit test", "Checking 429 Retry-After pacing"),
+                externalId: "rumor-rpm",
               },
             },
           ],
-          true
+          true,
+          [],
+          "ai",
+          {
+            minRequestIntervalMs: 3200,
+            maxRequestsPerRun: 2,
+            now: () => fakeNow,
+            sleep: async (ms) => {
+              sleepCalls.push(ms);
+              fakeNow += ms;
+            },
+          }
         );
 
-        assert.deepEqual(responseFormats, ["json_schema", "json_object"]);
-        assert.deepEqual(providers, [
-          { max_price: { prompt: 0, completion: 0 } },
-          { max_price: { prompt: 0, completion: 0 } },
-        ]);
+        assert.equal(fetchCount, 2);
+        assert.deepEqual(sleepCalls, [5000]);
         assert.equal(result.llmEvaluatedCount, 1);
-        assert.equal(result.modelUsed, "google/gemma-4-26b-a4b-it:free");
-        assert.equal(result.items[0].evaluatedBy, "openrouter");
+        assert.equal(result.modelUsed, "nvidia/nemotron-3.5-super-vl:free");
+
+        // Now verify per-run budget cap of 1 stops fallback after the 429
+        fetchCount = 0;
+        const capped = await evaluateRumorBatch(
+          [
+            {
+              source: rumorSource,
+              candidate: {
+                ...candidate("Budget cap test", "Should stop after 1 request"),
+                externalId: "rumor-cap",
+              },
+            },
+          ],
+          true,
+          [],
+          "ai",
+          {
+            minRequestIntervalMs: 0,
+            maxRequestsPerRun: 1,
+            sleep: async () => {},
+          }
+        );
+        assert.equal(fetchCount, 1);
+        assert.equal(capped.llmEvaluatedCount, 0);
+        assert.equal(capped.items[0].evaluatedBy, "rule");
       }
     );
   } finally {

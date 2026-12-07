@@ -21,8 +21,11 @@ async function main() {
   const evaluator = await getRumorEvaluatorInfo();
 
   for (const domain of domains) {
+    const modelLabel = evaluator.fallbackModels?.length
+      ? evaluator.fallbackModels.join(" -> ")
+      : evaluator.model;
     console.log(
-      `[Pulse:${domain}] Starting sync (Rumor eval mode: ${evaluator.mode}, model: ${evaluator.model})`
+      `[Pulse:${domain}] Starting sync (Rumor eval mode: ${evaluator.mode}, models: ${modelLabel})`
     );
 
     const result = await runSync({

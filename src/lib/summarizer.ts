@@ -19,30 +19,103 @@ import type {
 } from "./types";
 
 export const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
-export const DEFAULT_OPENROUTER_RUMOR_MODEL = "openrouter/free";
+export const OPENROUTER_AUTO_FREE_MODEL = "openrouter/free";
+export const DEFAULT_OPENROUTER_FALLBACK_MODELS = [
+  "stealth/tinsel-alpha",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  OPENROUTER_AUTO_FREE_MODEL,
+] as const;
+export const DEFAULT_OPENROUTER_RUMOR_MODEL = DEFAULT_OPENROUTER_FALLBACK_MODELS[0];
 export const DEFAULT_GEMINI_RUMOR_MODEL = "gemini-3.5-flash-lite";
 
 /**
  * Legacy Gemini rumor evaluation path is intentionally disabled (not deleted) in favor of
- * OpenRouter free-only auto-routing (`openrouter/free`). Flip to `true` only when
- * intentionally re-enabling Gemini fallback.
+ * OpenRouter free-only routing (`DEFAULT_OPENROUTER_FALLBACK_MODELS`). Flip to `true` only
+ * when intentionally re-enabling Gemini fallback.
  */
 export const GEMINI_RUMOR_EVAL_ENABLED = false;
 
-const RUMOR_BATCH_SIZE = 6;
+export const RUMOR_BATCH_SIZE = 10;
+export const MAX_BATCH_INPUT_CHARS = 24_000;
+export const OPENROUTER_MIN_REQUEST_INTERVAL_MS = 3_200;
+export const OPENROUTER_MAX_RPM = 18;
+export const OPENROUTER_MAX_REQUESTS_PER_RUN = 12;
+export const OPENROUTER_TTFT_TIMEOUT_MS = 45_000;
+export const OPENROUTER_IDLE_TIMEOUT_MS = 60_000;
+
+const KNOWN_ZERO_COST_OPENROUTER_MODELS = new Set<string>(DEFAULT_OPENROUTER_FALLBACK_MODELS);
+
+export function isAllowedFreeOpenRouterModel(model: string): boolean {
+  const trimmed = model.trim();
+  if (!trimmed || trimmed === "openrouter/auto") return false;
+  return (
+    trimmed === OPENROUTER_AUTO_FREE_MODEL ||
+    trimmed.endsWith(":free") ||
+    KNOWN_ZERO_COST_OPENROUTER_MODELS.has(trimmed)
+  );
+}
 
 export function resolveOpenRouterFreeModel(rawModel?: string): string {
   const trimmed = rawModel?.trim();
-  if (!trimmed || trimmed === "openrouter/auto" || trimmed === "openrouter/free") {
-    return DEFAULT_OPENROUTER_RUMOR_MODEL;
+  if (!trimmed || trimmed === "openrouter/auto" || trimmed === OPENROUTER_AUTO_FREE_MODEL) {
+    return OPENROUTER_AUTO_FREE_MODEL;
   }
-  if (trimmed.endsWith(":free")) {
+  if (isAllowedFreeOpenRouterModel(trimmed)) {
     return trimmed;
   }
   console.warn(
-    `[openrouter rumor eval] ignoring non-free model "${trimmed}", enforcing "${DEFAULT_OPENROUTER_RUMOR_MODEL}"`
+    `[openrouter rumor eval] ignoring non-free model "${trimmed}", enforcing "${OPENROUTER_AUTO_FREE_MODEL}"`
   );
-  return DEFAULT_OPENROUTER_RUMOR_MODEL;
+  return OPENROUTER_AUTO_FREE_MODEL;
+}
+
+export function resolveOpenRouterFallbackModels(
+  rawModels?: string,
+  legacySingleModel?: string
+): string[] {
+  const rawList = rawModels?.trim();
+  if (rawList) {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (const part of rawList.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      if (trimmed === "openrouter/auto" || trimmed === OPENROUTER_AUTO_FREE_MODEL) {
+        continue;
+      }
+      if (!isAllowedFreeOpenRouterModel(trimmed)) {
+        console.warn(
+          `[openrouter rumor eval] ignoring non-free model "${trimmed}" in OPENROUTER_RUMOR_MODELS`
+        );
+        continue;
+      }
+      if (!seen.has(trimmed)) {
+        seen.add(trimmed);
+        ordered.push(trimmed);
+      }
+    }
+    if (ordered.length > 0) {
+      ordered.push(OPENROUTER_AUTO_FREE_MODEL);
+      return ordered;
+    }
+    return [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
+  }
+
+  const single = legacySingleModel?.trim();
+  if (single) {
+    if (single === "openrouter/auto" || single === OPENROUTER_AUTO_FREE_MODEL) {
+      return [OPENROUTER_AUTO_FREE_MODEL];
+    }
+    if (isAllowedFreeOpenRouterModel(single)) {
+      return [single, OPENROUTER_AUTO_FREE_MODEL];
+    }
+    console.warn(
+      `[openrouter rumor eval] ignoring non-free model "${single}", falling back to default free chain`
+    );
+  }
+
+  return [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
 }
 
 export interface ExistingRumorContext {
@@ -250,15 +323,18 @@ function toStrictJsonSchema(schema: ReturnType<typeof buildRumorBatchSchema>) {
 export async function getRumorEvaluatorInfo(): Promise<{
   mode: EvaluatorMode;
   model: string;
+  fallbackModels?: string[];
 }> {
   const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
-  const openRouterModel = resolveOpenRouterFreeModel(
+  const fallbackModels = resolveOpenRouterFallbackModels(
+    await getEnvVar("OPENROUTER_RUMOR_MODELS"),
     await getEnvVar("OPENROUTER_RUMOR_MODEL")
   );
   if (openRouterKey) {
     return {
       mode: "openrouter",
-      model: openRouterModel,
+      model: fallbackModels[0],
+      fallbackModels,
     };
   }
 
@@ -276,7 +352,8 @@ export async function getRumorEvaluatorInfo(): Promise<{
 
   return {
     mode: "rule",
-    model: openRouterModel,
+    model: fallbackModels[0],
+    fallbackModels,
   };
 }
 
@@ -630,34 +707,354 @@ function parseGeminiBatchJson(text: string): GeminiRumorItemResult[] {
   }
 }
 
+export interface OpenRouterRuntimeOptions {
+  ttftTimeoutMs?: number;
+  idleTimeoutMs?: number;
+  totalTimeoutMs?: number;
+  minRequestIntervalMs?: number;
+  maxRpm?: number;
+  maxRequestsPerRun?: number;
+  warmupRetryDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+interface OpenRouterMessagePart {
+  type?: string;
+  text?: string;
+}
+
 interface OpenRouterChatResponse {
   model?: string;
+  error?: { message?: string; code?: number | string };
   choices?: Array<{
     message?: {
-      content?: string | Array<{ type?: string; text?: string }>;
+      content?: string | OpenRouterMessagePart[];
+    };
+    delta?: {
+      content?: string | OpenRouterMessagePart[];
+      reasoning?: string | null;
+      reasoning_content?: string | null;
+      reasoning_details?: unknown;
     };
   }>;
 }
 
+interface OpenRouterModelCapabilities {
+  supportsJsonSchema: boolean;
+  supportsJsonObject: boolean;
+  supportsReasoningEffort: boolean;
+}
+
+function getOpenRouterModelCapabilities(model: string): OpenRouterModelCapabilities {
+  if (model === "nvidia/nemotron-3-ultra-550b-a55b:free") {
+    return {
+      supportsJsonSchema: false,
+      supportsJsonObject: false,
+      supportsReasoningEffort: true,
+    };
+  }
+  return {
+    supportsJsonSchema: true,
+    supportsJsonObject: true,
+    supportsReasoningEffort: true,
+  };
+}
+
 function extractOpenRouterMessageText(
-  content: string | Array<{ type?: string; text?: string }> | undefined
+  content: string | OpenRouterMessagePart[] | undefined
 ): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
       .filter((part) => typeof part?.text === "string")
       .map((part) => part.text as string)
-      .join("\n");
+      .join("");
   }
   return "";
 }
 
-async function callOpenRouterRumorBatch(params: {
+function hasReasoningDelta(
+  delta:
+    | {
+        reasoning?: string | null;
+        reasoning_content?: string | null;
+        reasoning_details?: unknown;
+      }
+    | undefined
+): boolean {
+  if (!delta) return false;
+  if (typeof delta.reasoning === "string" && delta.reasoning.length > 0) return true;
+  if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
+    return true;
+  }
+  if (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length > 0) return true;
+  return false;
+}
+
+function buildPromptOnlyJsonContract(
+  schema: ReturnType<typeof buildRumorBatchSchema>
+): string {
+  const categories = schema.properties.items.items.properties.category.enum.join(", ");
+  return [
+    'Return ONLY a single valid JSON object of the form {"items":[...]} with no markdown fences or commentary.',
+    "Every item in items MUST include all required keys:",
+    '- id (string matching candidate id), is_relevant (boolean), duplicateOfId (string, "" if unique),',
+    "- vendor (string), headline (string), summary (array of 2-3 strings),",
+    '- importance ("major" | "minor" | "patch"), audiences (array of "developer" | "general"),',
+    `- category (one of: ${categories}),`,
+    '- rumorType ("unreleased_leak" | "insider_report" | "community_buzz" | "early_research"),',
+    '- credibility ("high" | "medium" | "low" | "unverified"), credibilityScore (integer 0-100),',
+    '- evidenceBasis ("code_or_ui_artifact" | "multiple_reports" | "named_insider" | "single_source" | "speculation"),',
+    "- claim (string), impact (string), evidenceSummary (string), caveat (string).",
+  ].join("\n");
+}
+
+function computeTotalTimeoutMs(batchSize: number, override?: number): number {
+  if (typeof override === "number" && Number.isFinite(override) && override > 0) {
+    return override;
+  }
+  return Math.min(240_000, Math.max(150_000, batchSize * 25_000));
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+class OpenRouterRateLimiter {
+  private readonly minIntervalMs: number;
+  private readonly maxRpm: number;
+  private readonly maxRequestsPerRun: number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly nowFn: () => number;
+  private readonly timestamps: number[] = [];
+  private totalRequests = 0;
+  private blockedUntilMs = 0;
+
+  constructor(options: OpenRouterRuntimeOptions = {}) {
+    this.minIntervalMs = options.minRequestIntervalMs ?? OPENROUTER_MIN_REQUEST_INTERVAL_MS;
+    this.maxRpm = options.maxRpm ?? OPENROUTER_MAX_RPM;
+    this.maxRequestsPerRun = options.maxRequestsPerRun ?? OPENROUTER_MAX_REQUESTS_PER_RUN;
+    this.sleepFn = options.sleep ?? defaultSleep;
+    this.nowFn = options.now ?? (() => Date.now());
+  }
+
+  canSpend(): boolean {
+    return this.totalRequests < this.maxRequestsPerRun;
+  }
+
+  noteRateLimit(retryAfterHeader: string | null, resetHeader: string | null): void {
+    const now = this.nowFn();
+    let delayMs = 4_000;
+
+    if (retryAfterHeader) {
+      const seconds = Number(retryAfterHeader);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        delayMs = seconds * 1000;
+      } else {
+        const parsedDate = Date.parse(retryAfterHeader);
+        if (Number.isFinite(parsedDate) && parsedDate > now) {
+          delayMs = parsedDate - now;
+        }
+      }
+    } else if (resetHeader) {
+      const numeric = Number(resetHeader);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        const resetMs = numeric > 1e12 ? numeric : numeric * 1000;
+        if (resetMs > now) {
+          delayMs = resetMs - now;
+        }
+      }
+    }
+
+    const clamped = Math.max(3_500, Math.min(65_000, Math.round(delayMs)));
+    this.blockedUntilMs = Math.max(this.blockedUntilMs, now + clamped);
+  }
+
+  async acquire(): Promise<boolean> {
+    if (!this.canSpend()) return false;
+
+    while (true) {
+      const now = this.nowFn();
+      const windowCutoff = now - 60_000;
+      while (this.timestamps.length > 0 && this.timestamps[0] <= windowCutoff) {
+        this.timestamps.shift();
+      }
+
+      let waitMs = 0;
+      if (this.blockedUntilMs > now) {
+        waitMs = Math.max(waitMs, this.blockedUntilMs - now);
+      }
+      if (this.timestamps.length > 0 && this.minIntervalMs > 0) {
+        const sinceLast = now - this.timestamps[this.timestamps.length - 1];
+        if (sinceLast < this.minIntervalMs) {
+          waitMs = Math.max(waitMs, this.minIntervalMs - sinceLast);
+        }
+      }
+      if (this.timestamps.length >= this.maxRpm) {
+        const oldestExpiry = this.timestamps[0] + 60_000 - now + 50;
+        if (oldestExpiry > 0) {
+          waitMs = Math.max(waitMs, oldestExpiry);
+        }
+      }
+
+      if (waitMs <= 0) {
+        this.timestamps.push(now);
+        this.totalRequests++;
+        return true;
+      }
+
+      await this.sleepFn(waitMs);
+      // If a custom clock (e.g., unit test) did not advance time, avoid spinning forever.
+      if (this.nowFn() <= now) {
+        this.blockedUntilMs = 0;
+        this.timestamps.push(this.nowFn());
+        this.totalRequests++;
+        return true;
+      }
+    }
+  }
+}
+
+class OpenRouterRequestError extends Error {
+  readonly status?: number;
+  readonly retryAfter?: string | null;
+  readonly rateLimitReset?: string | null;
+  readonly isColdStartTransient: boolean;
+
+  constructor(
+    message: string,
+    opts?: {
+      status?: number;
+      retryAfter?: string | null;
+      rateLimitReset?: string | null;
+      isColdStartTransient?: boolean;
+    }
+  ) {
+    super(message);
+    this.name = "OpenRouterRequestError";
+    this.status = opts?.status;
+    this.retryAfter = opts?.retryAfter ?? null;
+    this.rateLimitReset = opts?.rateLimitReset ?? null;
+    this.isColdStartTransient = Boolean(opts?.isColdStartTransient);
+  }
+}
+
+async function readOpenRouterResponse(
+  response: Response,
+  params: {
+    requestedModel: string;
+    markFirstToken: () => void;
+    resetIdle: () => void;
+  }
+): Promise<{ contentText: string; resolvedModel: string }> {
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+
+  if (!contentType.includes("text/event-stream") || !response.body) {
+    params.markFirstToken();
+    const data = (await response.json()) as OpenRouterChatResponse;
+    if (data.error?.message) {
+      throw new OpenRouterRequestError(`OpenRouter error: ${data.error.message}`);
+    }
+    const contentText = extractOpenRouterMessageText(data.choices?.[0]?.message?.content);
+    const resolvedModel =
+      typeof data.model === "string" && data.model.trim()
+        ? data.model.trim()
+        : params.requestedModel;
+    return { contentText, resolvedModel };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let contentText = "";
+  let resolvedModel = params.requestedModel;
+  let gotFirstToken = false;
+
+  const processLine = (rawLine: string): boolean => {
+    const line = rawLine.trim();
+    // Ignore blank lines and SSE comments like ": OPENROUTER PROCESSING" (do NOT clear TTFT).
+    if (!line || line.startsWith(":")) return false;
+    if (!line.startsWith("data:")) return false;
+
+    const dataStr = line.slice(5).trim();
+    if (!dataStr) return false;
+    if (dataStr === "[DONE]") return true;
+
+    let parsed: OpenRouterChatResponse;
+    try {
+      parsed = JSON.parse(dataStr) as OpenRouterChatResponse;
+    } catch {
+      return false;
+    }
+
+    if (parsed.error?.message) {
+      throw new OpenRouterRequestError(`OpenRouter stream error: ${parsed.error.message}`, {
+        isColdStartTransient: !gotFirstToken,
+      });
+    }
+
+    if (typeof parsed.model === "string" && parsed.model.trim()) {
+      resolvedModel = parsed.model.trim();
+    }
+
+    const delta = parsed.choices?.[0]?.delta;
+    const textPiece = extractOpenRouterMessageText(delta?.content);
+    const reasoningActive = hasReasoningDelta(delta);
+
+    if (textPiece || reasoningActive) {
+      if (!gotFirstToken) {
+        gotFirstToken = true;
+        params.markFirstToken();
+      } else {
+        params.resetIdle();
+      }
+    }
+
+    if (textPiece) {
+      contentText += textPiece;
+    }
+
+    return false;
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let newlineIdx = buffer.indexOf("\n");
+      while (newlineIdx !== -1) {
+        const line = buffer.slice(0, newlineIdx);
+        buffer = buffer.slice(newlineIdx + 1);
+        if (processLine(line)) {
+          return { contentText, resolvedModel };
+        }
+        newlineIdx = buffer.indexOf("\n");
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processLine(buffer);
+    }
+    return { contentText, resolvedModel };
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+async function callOpenRouterSingleAttempt(params: {
   apiKey: string;
   model: string;
   systemInstruction: string;
   responseSchema: ReturnType<typeof buildRumorBatchSchema>;
   inputJson: string;
+  responseFormat?: Record<string, unknown>;
+  promptOnlyJson: boolean;
+  batchSize: number;
+  runtimeOptions: OpenRouterRuntimeOptions;
 }): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${params.apiKey}`,
@@ -666,62 +1063,312 @@ async function callOpenRouterRumorBatch(params: {
     "X-Title": "Pulse",
   };
 
-  const baseBody = {
+  const systemContent = params.promptOnlyJson
+    ? `${params.systemInstruction}\n\n${buildPromptOnlyJsonContract(params.responseSchema)}`
+    : `${params.systemInstruction}\n\nReturn ONLY a valid JSON object with an "items" array matching the requested schema.`;
+
+  const body: Record<string, unknown> = {
     model: params.model,
+    stream: true,
     provider: {
       max_price: {
         prompt: 0,
         completion: 0,
       },
     },
+    reasoning: {
+      effort: "low",
+    },
     messages: [
-      {
-        role: "system",
-        content: `${params.systemInstruction}\n\nReturn ONLY a valid JSON object with an "items" array matching the requested schema.`,
-      },
-      {
-        role: "user",
-        content: params.inputJson,
-      },
+      { role: "system", content: systemContent },
+      { role: "user", content: params.inputJson },
     ],
   };
 
-  const requestWithFormat = async (responseFormat: Record<string, unknown>) =>
-    fetch(OPENROUTER_API_URL, {
+  if (params.responseFormat) {
+    body.response_format = params.responseFormat;
+  }
+
+  const ttftTimeoutMs = params.runtimeOptions.ttftTimeoutMs ?? OPENROUTER_TTFT_TIMEOUT_MS;
+  const idleTimeoutMs = params.runtimeOptions.idleTimeoutMs ?? OPENROUTER_IDLE_TIMEOUT_MS;
+  const totalTimeoutMs = computeTotalTimeoutMs(
+    params.batchSize,
+    params.runtimeOptions.totalTimeoutMs
+  );
+
+  const controller = new AbortController();
+  let abortReason: "ttft" | "idle" | "total" | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const totalTimer = setTimeout(() => {
+    abortReason = "total";
+    controller.abort(new Error("openrouter_total_timeout"));
+  }, totalTimeoutMs);
+
+  let ttftTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    abortReason = "ttft";
+    controller.abort(new Error("openrouter_ttft_timeout"));
+  }, ttftTimeoutMs);
+
+  const resetIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      abortReason = "idle";
+      controller.abort(new Error("openrouter_idle_timeout"));
+    }, idleTimeoutMs);
+  };
+
+  const markFirstToken = () => {
+    if (ttftTimer) {
+      clearTimeout(ttftTimer);
+      ttftTimer = null;
+    }
+    resetIdle();
+  };
+
+  try {
+    const response = await fetch(OPENROUTER_API_URL, {
       method: "POST",
       headers,
-      signal: AbortSignal.timeout(45_000),
-      body: JSON.stringify({
-        ...baseBody,
-        response_format: responseFormat,
-      }),
+      signal: controller.signal,
+      body: JSON.stringify(body),
     });
 
-  let response = await requestWithFormat({
-    type: "json_schema",
-    json_schema: {
-      name: "rumor_batch_evaluation",
-      strict: true,
-      schema: toStrictJsonSchema(params.responseSchema),
-    },
-  });
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => "");
+      throw new OpenRouterRequestError(
+        `OpenRouter HTTP ${response.status}: ${errorBody.slice(0, 300)}`,
+        {
+          status: response.status,
+          retryAfter: response.headers.get("retry-after"),
+          rateLimitReset: response.headers.get("x-ratelimit-reset"),
+          isColdStartTransient: response.status >= 500 && response.status <= 504,
+        }
+      );
+    }
 
-  if (response.status === 400 || response.status === 404) {
-    response = await requestWithFormat({ type: "json_object" });
+    const { contentText, resolvedModel } = await readOpenRouterResponse(response, {
+      requestedModel: params.model,
+      markFirstToken,
+      resetIdle,
+    });
+
+    const parsedItems = contentText ? parseGeminiBatchJson(contentText) : [];
+    return { items: parsedItems, resolvedModel };
+  } catch (err) {
+    if (err instanceof OpenRouterRequestError) {
+      throw err;
+    }
+    if (abortReason === "ttft") {
+      throw new OpenRouterRequestError(
+        `OpenRouter TTFT timeout after ${ttftTimeoutMs}ms (${params.model})`,
+        { isColdStartTransient: true }
+      );
+    }
+    if (abortReason === "idle") {
+      throw new OpenRouterRequestError(
+        `OpenRouter stream idle timeout after ${idleTimeoutMs}ms (${params.model})`
+      );
+    }
+    if (abortReason === "total") {
+      throw new OpenRouterRequestError(
+        `OpenRouter total timeout after ${totalTimeoutMs}ms (${params.model})`
+      );
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    throw new OpenRouterRequestError(`OpenRouter network error (${params.model}): ${message}`, {
+      isColdStartTransient: true,
+    });
+  } finally {
+    clearTimeout(totalTimer);
+    if (ttftTimer) clearTimeout(ttftTimer);
+    if (idleTimer) clearTimeout(idleTimer);
+  }
+}
+
+interface OpenRouterRunState {
+  rateLimiter: OpenRouterRateLimiter;
+  degradedModels: Set<string>;
+  modelFailureCounts: Map<string, number>;
+  warmupRetryUsed: boolean;
+  hasSucceededOnce: boolean;
+}
+
+async function callOpenRouterWithFallback(params: {
+  apiKey: string;
+  fallbackModels: string[];
+  systemInstruction: string;
+  responseSchema: ReturnType<typeof buildRumorBatchSchema>;
+  inputJson: string;
+  batchSize: number;
+  runState: OpenRouterRunState;
+  runtimeOptions: OpenRouterRuntimeOptions;
+}): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
+  const sleepFn = params.runtimeOptions.sleep ?? defaultSleep;
+  let lastError: unknown = null;
+
+  const recordFailure = (model: string, status?: number) => {
+    if (model === OPENROUTER_AUTO_FREE_MODEL) return;
+    const count = (params.runState.modelFailureCounts.get(model) ?? 0) + 1;
+    params.runState.modelFailureCounts.set(model, count);
+    if (status === 404 || status === 429 || count >= 2) {
+      params.runState.degradedModels.add(model);
+    }
+  };
+
+  for (let idx = 0; idx < params.fallbackModels.length; idx++) {
+    const model = params.fallbackModels[idx];
+    if (model !== OPENROUTER_AUTO_FREE_MODEL && params.runState.degradedModels.has(model)) {
+      continue;
+    }
+
+    const caps = getOpenRouterModelCapabilities(model);
+    const jsonSchemaFormat = caps.supportsJsonSchema
+      ? {
+          type: "json_schema",
+          json_schema: {
+            name: "rumor_batch_evaluation",
+            strict: true,
+            schema: toStrictJsonSchema(params.responseSchema),
+          },
+        }
+      : undefined;
+
+    let attemptIndex = 0;
+    while (attemptIndex < 2) {
+      if (!(await params.runState.rateLimiter.acquire())) {
+        throw new Error(
+          `OpenRouter per-run request budget exhausted (${params.runtimeOptions.maxRequestsPerRun ?? OPENROUTER_MAX_REQUESTS_PER_RUN})`
+        );
+      }
+
+      try {
+        let result: { items: GeminiRumorItemResult[]; resolvedModel: string };
+        try {
+          result = await callOpenRouterSingleAttempt({
+            apiKey: params.apiKey,
+            model,
+            systemInstruction: params.systemInstruction,
+            responseSchema: params.responseSchema,
+            inputJson: params.inputJson,
+            responseFormat: jsonSchemaFormat,
+            promptOnlyJson: !caps.supportsJsonSchema && !caps.supportsJsonObject,
+            batchSize: params.batchSize,
+            runtimeOptions: params.runtimeOptions,
+          });
+        } catch (err) {
+          if (
+            err instanceof OpenRouterRequestError &&
+            caps.supportsJsonObject &&
+            (err.status === 400 || (err.status === 404 && model === OPENROUTER_AUTO_FREE_MODEL)) &&
+            (await params.runState.rateLimiter.acquire())
+          ) {
+            result = await callOpenRouterSingleAttempt({
+              apiKey: params.apiKey,
+              model,
+              systemInstruction: params.systemInstruction,
+              responseSchema: params.responseSchema,
+              inputJson: params.inputJson,
+              responseFormat: { type: "json_object" },
+              promptOnlyJson: false,
+              batchSize: params.batchSize,
+              runtimeOptions: params.runtimeOptions,
+            });
+          } else {
+            throw err;
+          }
+        }
+
+        if (result.items.length === 0) {
+          throw new OpenRouterRequestError(
+            `OpenRouter returned empty or unparseable JSON items (${result.resolvedModel})`,
+            { isColdStartTransient: !params.runState.hasSucceededOnce }
+          );
+        }
+
+        params.runState.hasSucceededOnce = true;
+        return result;
+      } catch (err) {
+        lastError = err;
+        const reqErr = err instanceof OpenRouterRequestError ? err : null;
+        if (reqErr?.status === 429) {
+          params.runState.rateLimiter.noteRateLimit(
+            reqErr.retryAfter ?? null,
+            reqErr.rateLimitReset ?? null
+          );
+          recordFailure(model, 429);
+          console.warn(
+            `[openrouter rumor eval] ${model} rate-limited (429), falling back to next model`
+          );
+          break;
+        }
+
+        const canWarmupRetry =
+          attemptIndex === 0 &&
+          idx === 0 &&
+          !params.runState.hasSucceededOnce &&
+          !params.runState.warmupRetryUsed &&
+          Boolean(reqErr?.isColdStartTransient) &&
+          params.runState.rateLimiter.canSpend();
+
+        if (canWarmupRetry) {
+          params.runState.warmupRetryUsed = true;
+          const baseDelay =
+            params.runtimeOptions.warmupRetryDelayMs ?? 2_500 + Math.floor(Math.random() * 1_000);
+          console.warn(
+            `[openrouter rumor eval] initial cold-start failure on ${model}, retrying once after ${baseDelay}ms:`,
+            reqErr?.message ?? err
+          );
+          if (baseDelay > 0) {
+            await sleepFn(baseDelay);
+          }
+          attemptIndex++;
+          continue;
+        }
+
+        recordFailure(model, reqErr?.status);
+        console.warn(
+          `[openrouter rumor eval] ${model} failed, trying next fallback:`,
+          reqErr?.message ?? err
+        );
+        break;
+      }
+    }
   }
 
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
-    throw new Error(`OpenRouter HTTP ${response.status}: ${errorBody.slice(0, 300)}`);
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("All OpenRouter fallback models failed");
+}
+
+function buildRumorChunks(
+  entries: Array<{ source: SourceConfig; candidate: RawCandidate }>,
+  maxItems = RUMOR_BATCH_SIZE,
+  maxChars = MAX_BATCH_INPUT_CHARS
+): Array<Array<{ source: SourceConfig; candidate: RawCandidate }>> {
+  const chunks: Array<Array<{ source: SourceConfig; candidate: RawCandidate }>> = [];
+  let current: Array<{ source: SourceConfig; candidate: RawCandidate }> = [];
+  let currentChars = 0;
+
+  for (const entry of entries) {
+    const entryChars =
+      entry.candidate.title.length + Math.min(entry.candidate.rawText.length, 1200) + 200;
+    if (
+      current.length > 0 &&
+      (current.length >= maxItems || currentChars + entryChars > maxChars)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(entry);
+    currentChars += entryChars;
   }
 
-  const data = (await response.json()) as OpenRouterChatResponse;
-  const contentText = extractOpenRouterMessageText(data.choices?.[0]?.message?.content);
-  const parsedItems = contentText ? parseGeminiBatchJson(contentText) : [];
-  const resolvedModel =
-    typeof data.model === "string" && data.model.trim() ? data.model.trim() : params.model;
-
-  return { items: parsedItems, resolvedModel };
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
 }
 
 /**
@@ -757,7 +1404,8 @@ export async function evaluateRumorBatch(
   entries: Array<{ source: SourceConfig; candidate: RawCandidate }>,
   allowLlm: boolean,
   existingRumors: ExistingRumorContext[] = [],
-  domain: Domain = "ai"
+  domain: Domain = "ai",
+  runtimeOptions: OpenRouterRuntimeOptions = {}
 ): Promise<{
   items: UpdateItem[];
   merges: RumorMerge[];
@@ -777,16 +1425,19 @@ export async function evaluateRumorBatch(
 
   let provider: "openrouter" | "gemini" | null = null;
   let apiKey: string | undefined;
-  let configuredModel = DEFAULT_OPENROUTER_RUMOR_MODEL;
+  let configuredModel: string = DEFAULT_OPENROUTER_RUMOR_MODEL;
+  let openRouterFallbackModels: string[] = [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
 
   if (allowLlm) {
     const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
     if (openRouterKey) {
       provider = "openrouter";
       apiKey = openRouterKey;
-      configuredModel = resolveOpenRouterFreeModel(
+      openRouterFallbackModels = resolveOpenRouterFallbackModels(
+        await getEnvVar("OPENROUTER_RUMOR_MODELS"),
         await getEnvVar("OPENROUTER_RUMOR_MODEL")
       );
+      configuredModel = openRouterFallbackModels[0];
     } else if (GEMINI_RUMOR_EVAL_ENABLED) {
       const geminiKey = await getEnvVar("GEMINI_API_KEY");
       if (geminiKey) {
@@ -813,6 +1464,14 @@ export async function evaluateRumorBatch(
     domain === "hardware" ? HARDWARE_RUMOR_BATCH_JSON_SCHEMA : AI_RUMOR_BATCH_JSON_SCHEMA;
 
   const geminiClient = provider === "gemini" ? new GoogleGenAI({ apiKey }) : null;
+  const openRouterRunState: OpenRouterRunState = {
+    rateLimiter: new OpenRouterRateLimiter(runtimeOptions),
+    degradedModels: new Set<string>(),
+    modelFailureCounts: new Map<string, number>(),
+    warmupRetryUsed: false,
+    hasSucceededOnce: false,
+  };
+
   const results: UpdateItem[] = [];
   const merges: RumorMerge[] = [];
   const knownContext: ExistingRumorContext[] = [...existingRumors];
@@ -821,8 +1480,8 @@ export async function evaluateRumorBatch(
   let geminiEvaluatedCount = 0;
   let lastResolvedModel: string | null = null;
 
-  for (let i = 0; i < entries.length; i += RUMOR_BATCH_SIZE) {
-    const chunk = entries.slice(i, i + RUMOR_BATCH_SIZE);
+  const chunks = buildRumorChunks(entries, RUMOR_BATCH_SIZE, MAX_BATCH_INPUT_CHARS);
+  for (const chunk of chunks) {
     const payload = chunk.map(({ source, candidate }) => ({
       id: candidate.externalId,
       source: source.name,
@@ -833,26 +1492,25 @@ export async function evaluateRumorBatch(
       excerpt: candidate.rawText.slice(0, 1200),
     }));
 
-    const inputJson = JSON.stringify(
-      {
-        recentRumors: knownContext.slice(0, 30),
-        candidates: payload,
-      },
-      null,
-      2
-    );
+    const inputJson = JSON.stringify({
+      recentRumors: knownContext.slice(0, 20),
+      candidates: payload,
+    });
 
     let evaluatedById = new Map<string, GeminiRumorItemResult>();
     let batchModel = configuredModel;
     try {
       const batchResult =
         provider === "openrouter"
-          ? await callOpenRouterRumorBatch({
+          ? await callOpenRouterWithFallback({
               apiKey,
-              model: configuredModel,
+              fallbackModels: openRouterFallbackModels,
               systemInstruction,
               responseSchema,
               inputJson,
+              batchSize: chunk.length,
+              runState: openRouterRunState,
+              runtimeOptions,
             })
           : await callGeminiRumorBatch({
               client: geminiClient!,
