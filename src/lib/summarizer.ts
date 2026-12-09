@@ -303,7 +303,7 @@ Tasks for each candidate:
      - "unverified" (0-60): Early claim lacking corroboration or testable artifacts.
    - evidenceBasis: "code_or_ui_artifact", "multiple_reports", "named_insider", "single_source", or "speculation".`;
 
-function toStrictJsonSchema(schema: ReturnType<typeof buildRumorBatchSchema>) {
+function toStrictJsonSchema(schema: JsonBatchSchema) {
   return {
     ...schema,
     additionalProperties: false,
@@ -687,7 +687,28 @@ export function buildHeuristicRumorItem(source: SourceConfig, candidate: RawCand
   };
 }
 
-function parseGeminiBatchJson(text: string): GeminiRumorItemResult[] {
+export interface JsonBatchSchema {
+  type: string;
+  properties: {
+    items: {
+      type: string;
+      items: {
+        type: string;
+        properties: Record<
+          string,
+          { type: string; enum?: readonly string[]; items?: { type: string } }
+        >;
+        required: string[];
+        additionalProperties?: boolean;
+      };
+      required?: string[];
+    };
+    [key: string]: unknown;
+  };
+  required: string[];
+}
+
+export function parseJsonBatch<T>(text: string): T[] {
   const cleaned = text
     .trim()
     .replace(/^```json\s*/i, "")
@@ -699,12 +720,16 @@ function parseGeminiBatchJson(text: string): GeminiRumorItemResult[] {
   if (start === -1 || end === -1 || end <= start) return [];
   try {
     const parsed = JSON.parse(cleaned.slice(start, end + 1)) as {
-      items?: GeminiRumorItemResult[];
+      items?: T[];
     };
     return Array.isArray(parsed.items) ? parsed.items : [];
   } catch {
     return [];
   }
+}
+
+function parseGeminiBatchJson(text: string): GeminiRumorItemResult[] {
+  return parseJsonBatch<GeminiRumorItemResult>(text);
 }
 
 export interface OpenRouterRuntimeOptions {
@@ -792,22 +817,32 @@ function hasReasoningDelta(
   return false;
 }
 
-function buildPromptOnlyJsonContract(
-  schema: ReturnType<typeof buildRumorBatchSchema>
-): string {
-  const categories = schema.properties.items.items.properties.category.enum.join(", ");
-  return [
+function buildPromptOnlyJsonContract(schema: JsonBatchSchema): string {
+  const itemProps = schema.properties.items.items.properties;
+  const categoryEnum = itemProps.category?.enum;
+  const header = [
     'Return ONLY a single valid JSON object of the form {"items":[...]} with no markdown fences or commentary.',
     "Every item in items MUST include all required keys:",
-    '- id (string matching candidate id), is_relevant (boolean), duplicateOfId (string, "" if unique),',
-    "- vendor (string), headline (string), summary (array of 2-3 strings),",
-    '- importance ("major" | "minor" | "patch"), audiences (array of "developer" | "general"),',
-    `- category (one of: ${categories}),`,
-    '- rumorType ("unreleased_leak" | "insider_report" | "community_buzz" | "early_research"),',
-    '- credibility ("high" | "medium" | "low" | "unverified"), credibilityScore (integer 0-100),',
-    '- evidenceBasis ("code_or_ui_artifact" | "multiple_reports" | "named_insider" | "single_source" | "speculation"),',
-    "- claim (string), impact (string), evidenceSummary (string), caveat (string).",
-  ].join("\n");
+  ];
+  if (categoryEnum) {
+    return [
+      ...header,
+      '- id (string matching candidate id), is_relevant (boolean), duplicateOfId (string, "" if unique),',
+      "- vendor (string), headline (string), summary (array of 2-3 strings),",
+      '- importance ("major" | "minor" | "patch"), audiences (array of "developer" | "general"),',
+      `- category (one of: ${categoryEnum.join(", ")}),`,
+      '- rumorType ("unreleased_leak" | "insider_report" | "community_buzz" | "early_research"),',
+      '- credibility ("high" | "medium" | "low" | "unverified"), credibilityScore (integer 0-100),',
+      '- evidenceBasis ("code_or_ui_artifact" | "multiple_reports" | "named_insider" | "single_source" | "speculation"),',
+      "- claim (string), impact (string), evidenceSummary (string), caveat (string).",
+    ].join("\n");
+  }
+  const fieldLines = Object.entries(itemProps).map(([key, prop]) => {
+    const typeLabel = prop.items ? `${prop.type} of ${prop.items.type}` : prop.type;
+    const enumLabel = prop.enum ? ` (one of: ${prop.enum.join(", ")})` : "";
+    return `- ${key} (${typeLabel}${enumLabel})`;
+  });
+  return [...header, ...fieldLines].join("\n");
 }
 
 function computeTotalTimeoutMs(batchSize: number, override?: number): number {
@@ -1045,17 +1080,17 @@ async function readOpenRouterResponse(
   }
 }
 
-async function callOpenRouterSingleAttempt(params: {
+async function callOpenRouterSingleAttempt<T>(params: {
   apiKey: string;
   model: string;
   systemInstruction: string;
-  responseSchema: ReturnType<typeof buildRumorBatchSchema>;
+  responseSchema: JsonBatchSchema;
   inputJson: string;
   responseFormat?: Record<string, unknown>;
   promptOnlyJson: boolean;
   batchSize: number;
   runtimeOptions: OpenRouterRuntimeOptions;
-}): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
+}): Promise<{ items: T[]; resolvedModel: string }> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${params.apiKey}`,
     "Content-Type": "application/json",
@@ -1153,7 +1188,7 @@ async function callOpenRouterSingleAttempt(params: {
       resetIdle,
     });
 
-    const parsedItems = contentText ? parseGeminiBatchJson(contentText) : [];
+    const parsedItems = contentText ? parseJsonBatch<T>(contentText) : [];
     return { items: parsedItems, resolvedModel };
   } catch (err) {
     if (err instanceof OpenRouterRequestError) {
@@ -1194,16 +1229,17 @@ interface OpenRouterRunState {
   hasSucceededOnce: boolean;
 }
 
-async function callOpenRouterWithFallback(params: {
+async function callOpenRouterWithFallback<T>(params: {
   apiKey: string;
   fallbackModels: string[];
   systemInstruction: string;
-  responseSchema: ReturnType<typeof buildRumorBatchSchema>;
+  responseSchema: JsonBatchSchema;
+  schemaName?: string;
   inputJson: string;
   batchSize: number;
   runState: OpenRouterRunState;
   runtimeOptions: OpenRouterRuntimeOptions;
-}): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
+}): Promise<{ items: T[]; resolvedModel: string }> {
   const sleepFn = params.runtimeOptions.sleep ?? defaultSleep;
   let lastError: unknown = null;
 
@@ -1227,7 +1263,7 @@ async function callOpenRouterWithFallback(params: {
       ? {
           type: "json_schema",
           json_schema: {
-            name: "rumor_batch_evaluation",
+            name: params.schemaName ?? "rumor_batch_evaluation",
             strict: true,
             schema: toStrictJsonSchema(params.responseSchema),
           },
@@ -1243,7 +1279,7 @@ async function callOpenRouterWithFallback(params: {
       }
 
       try {
-        let result: { items: GeminiRumorItemResult[]; resolvedModel: string };
+        let result: { items: T[]; resolvedModel: string };
         try {
           result = await callOpenRouterSingleAttempt({
             apiKey: params.apiKey,
@@ -1379,7 +1415,7 @@ async function callGeminiRumorBatch(params: {
   client: GoogleGenAI;
   model: string;
   systemInstruction: string;
-  responseSchema: ReturnType<typeof buildRumorBatchSchema>;
+  responseSchema: JsonBatchSchema;
   inputJson: string;
 }): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
   const interaction = await params.client.interactions.create({
@@ -1398,6 +1434,90 @@ async function callGeminiRumorBatch(params: {
     ? parseGeminiBatchJson(interaction.output_text)
     : [];
   return { items: parsedItems, resolvedModel: params.model };
+}
+
+/**
+ * Generic JSON-batch LLM caller shared by the rumor evaluator and the
+ * Korean translator. Reuses the OpenRouter fallback chain, per-run RPM
+ * pacing, and cold-start handling; a failed chunk is skipped so callers keep
+ * partial results. Returns no items when no provider is configured.
+ */
+export async function callLlmJsonBatch<T>(params: {
+  systemInstruction: string;
+  schema: JsonBatchSchema;
+  schemaName?: string;
+  inputJsons: string[];
+  batchSize?: number;
+  runtimeOptions?: OpenRouterRuntimeOptions;
+}): Promise<{ items: T[]; modelUsed: string | null }> {
+  const runtimeOptions = params.runtimeOptions ?? {};
+  let provider: "openrouter" | "gemini" | null = null;
+  let apiKey: string | undefined;
+  let configuredModel: string = DEFAULT_OPENROUTER_RUMOR_MODEL;
+  let fallbackModels: string[] = [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
+
+  const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
+  if (openRouterKey) {
+    provider = "openrouter";
+    apiKey = openRouterKey;
+    fallbackModels = resolveOpenRouterFallbackModels(
+      await getEnvVar("OPENROUTER_RUMOR_MODELS"),
+      await getEnvVar("OPENROUTER_RUMOR_MODEL")
+    );
+    configuredModel = fallbackModels[0];
+  } else if (GEMINI_RUMOR_EVAL_ENABLED) {
+    const geminiKey = await getEnvVar("GEMINI_API_KEY");
+    if (geminiKey) {
+      provider = "gemini";
+      apiKey = geminiKey;
+      configuredModel = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
+    }
+  }
+
+  if (!provider || !apiKey) {
+    return { items: [], modelUsed: null };
+  }
+
+  const geminiClient = provider === "gemini" ? new GoogleGenAI({ apiKey }) : null;
+  const runState: OpenRouterRunState = {
+    rateLimiter: new OpenRouterRateLimiter(runtimeOptions),
+    degradedModels: new Set<string>(),
+    modelFailureCounts: new Map<string, number>(),
+    warmupRetryUsed: false,
+    hasSucceededOnce: false,
+  };
+
+  const items: T[] = [];
+  let modelUsed: string | null = null;
+  for (const inputJson of params.inputJsons) {
+    try {
+      const result =
+        provider === "openrouter"
+          ? await callOpenRouterWithFallback<T>({
+              apiKey,
+              fallbackModels,
+              systemInstruction: params.systemInstruction,
+              responseSchema: params.schema,
+              schemaName: params.schemaName,
+              inputJson,
+              batchSize: params.batchSize ?? RUMOR_BATCH_SIZE,
+              runState,
+              runtimeOptions,
+            })
+          : await callGeminiRumorBatch({
+              client: geminiClient!,
+              model: configuredModel,
+              systemInstruction: params.systemInstruction,
+              responseSchema: params.schema,
+              inputJson,
+            });
+      items.push(...(result.items as T[]));
+      modelUsed = result.resolvedModel || configuredModel;
+    } catch (err) {
+      console.warn(`[llm json batch] chunk failed, keeping partial results:`, err);
+    }
+  }
+  return { items, modelUsed };
 }
 
 export async function evaluateRumorBatch(
@@ -1502,7 +1622,7 @@ export async function evaluateRumorBatch(
     try {
       const batchResult =
         provider === "openrouter"
-          ? await callOpenRouterWithFallback({
+          ? await callOpenRouterWithFallback<GeminiRumorItemResult>({
               apiKey,
               fallbackModels: openRouterFallbackModels,
               systemInstruction,

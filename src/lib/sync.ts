@@ -7,6 +7,7 @@ import {
   getRumorEvaluatorInfo,
   type ExistingRumorContext,
 } from "./summarizer";
+import { MAX_TRANSLATIONS_PER_SYNC, translateBatch } from "./translator";
 import { canonicalizeUrl } from "./text";
 import { normalizeStoredOfficialItem, selectOfficialItemsForStorage } from "./releases";
 import type {
@@ -28,6 +29,8 @@ export interface RunSyncOptions {
   officialLimit?: number;
   rumorLimit?: number;
   maxLlmRumors?: number;
+  /** Cap on Korean translations generated per sync run. */
+  maxTranslationsPerSync?: number;
   useLlm?: boolean;
   /** @deprecated Use maxLlmRumors instead. */
   maxGeminiRumors?: number;
@@ -139,6 +142,8 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
   } = options;
   const maxLlmRumors = options.maxLlmRumors ?? options.maxGeminiRumors ?? 24;
   const useLlm = options.useLlm ?? options.useGemini ?? true;
+  const maxTranslations =
+    options.maxTranslationsPerSync ?? MAX_TRANSLATIONS_PER_SYNC;
 
   const store = await readStore(domain);
   const syncedAt = new Date().toISOString();
@@ -282,10 +287,12 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
   }
 
   let totalNew = 0;
+  const newItemIds = new Set<string>();
 
   for (const { source, candidate } of newOfficial) {
     const item = buildOfficialItem(source, candidate);
     existingById.set(item.id, item);
+    newItemIds.add(item.id);
     totalNew++;
   }
 
@@ -360,14 +367,17 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
         }
       }
       existingById.set(item.id, item);
+      newItemIds.add(item.id);
     } else {
       existingById.set(item.id, item);
+      newItemIds.add(item.id);
       totalNew++;
     }
   }
 
   for (const item of overflowEval.items) {
     existingById.set(item.id, item);
+    newItemIds.add(item.id);
     totalNew++;
   }
 
@@ -417,6 +427,26 @@ async function runSyncInternal(options: RunSyncOptions = {}): Promise<SyncResult
   store.syncLogs = domainSources.map((s) => reportBySourceId.get(s.id)).filter(
     (r): r is SyncSourceReport => Boolean(r)
   );
+
+  // Korean translation post-process for items generated in this run. Existing
+  // items are never backfilled; failures leave items English-only, which the
+  // UI falls back to per field.
+  try {
+    const translationTargets = store.updates
+      .filter((item) => newItemIds.has(item.id) && !item.translations?.ko)
+      .slice(0, Math.max(0, maxTranslations));
+    if (translationTargets.length > 0) {
+      const translated = await translateBatch(translationTargets, {
+        maxItems: maxTranslations,
+      });
+      for (const item of translationTargets) {
+        const ko = translated.get(item.id);
+        if (ko) item.translations = { ko };
+      }
+    }
+  } catch {
+    // Keep the English items; translation is best-effort.
+  }
 
   await writeStore(store, domain);
 
