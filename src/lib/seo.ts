@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Locale } from "./i18n/config";
 import { getSourcesByDomain } from "./sources";
 import { isPrereleaseItem } from "./prerelease";
 import {
@@ -106,14 +107,23 @@ export function buildFeedMetadata(params: {
   title: string;
   description: string;
   path: string;
+  locale?: Locale;
 }): Metadata {
+  const locale = params.locale ?? "en";
+  const enPath = locale === "ko" ? params.path.replace(/^\/ko/, "") || "/" : params.path;
+  const koPath = locale === "ko" ? params.path : `/ko${params.path}`;
   return {
     title: params.title,
     description: params.description,
-    alternates: { canonical: params.path },
+    alternates: {
+      canonical: params.path,
+      languages: { en: enPath, ko: koPath, "x-default": enPath },
+    },
     openGraph: {
       type: "website",
       url: params.path,
+      locale: locale === "ko" ? "ko_KR" : "en_US",
+      alternateLocale: [locale === "ko" ? "en_US" : "ko_KR"],
       title: params.title,
       description: params.description,
       images: [{ url: OG_IMAGE_PATH, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
@@ -127,17 +137,31 @@ export function buildFeedMetadata(params: {
   };
 }
 
-export function buildVendorMetadata(hub: VendorHubInfo | null): Metadata {
+export function buildVendorMetadata(
+  hub: VendorHubInfo | null,
+  locale: Locale = "en"
+): Metadata {
   if (!hub) {
     return {
       title: "Not Found · Pulse",
       robots: { index: false, follow: false },
     };
   }
+  if (locale === "ko") {
+    const domainLabel =
+      hub.domain === "hardware" ? "컴퓨트 및 AI 실리콘" : "AI";
+    return buildFeedMetadata({
+      title: `${hub.vendor} 업데이트 · Pulse`,
+      description: `공식 ${hub.vendor} ${domainLabel} 릴리스, SDK 업데이트, 체인지로그(${hub.sourceNames.join(", ")})를 실시간으로 추적합니다.`,
+      path: `/ko${hub.path}`,
+      locale,
+    });
+  }
   return buildFeedMetadata({
     title: `${hub.vendor} Updates · Pulse`,
     description: hub.description,
     path: hub.path,
+    locale,
   });
 }
 

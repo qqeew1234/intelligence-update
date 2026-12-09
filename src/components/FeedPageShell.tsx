@@ -12,9 +12,11 @@ import { getSourcesByDomain } from "@/lib/sources";
 import { readStore } from "@/lib/storage";
 import { getRumorEvaluatorInfo } from "@/lib/summarizer";
 import type { Domain } from "@/lib/types";
+import type { Locale } from "@/lib/i18n/config";
 
 interface FeedPageShellProps {
   domain: Domain;
+  locale?: Locale;
   clientKey: string;
   /** Vendor hub pages only ship this vendor's official + rumor items. */
   hub?: VendorHubInfo;
@@ -30,6 +32,7 @@ interface FeedPageShellProps {
  */
 export async function FeedPageShell({
   domain,
+  locale = "en",
   clientKey,
   hub,
   title,
@@ -72,6 +75,7 @@ export async function FeedPageShell({
       <UpdateFeedClient
         key={clientKey}
         domain={domain}
+        locale={locale}
         initialVendor={hub?.vendor}
         initialUpdates={clientUpdates}
         initialLastSyncedAt={store.lastSyncedAt}
