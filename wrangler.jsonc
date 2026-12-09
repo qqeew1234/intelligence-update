@@ -25,7 +25,10 @@
   "kv_namespaces": [
     {
       "binding": "INTELLIGENCE_KV",
-      "id": "eb3f4b4497ff417e8bbd179db6bab875"
+      "id": "eb3f4b4497ff417e8bbd179db6bab875",
+      // Local dev (vite/miniflare) reads the deployed KV so the UI can be
+      // checked against live production data in real time.
+      "remote": true
     }
   ],
   "triggers": {
