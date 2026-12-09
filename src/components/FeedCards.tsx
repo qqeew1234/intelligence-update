@@ -12,62 +12,29 @@ import { isGenericDevImpact } from "@/lib/devimpact";
 import { isPrereleaseItem } from "@/lib/prerelease";
 import { Badge, cn } from "./ui";
 import type {
-  Category,
   CredibilityLevel,
-  EvidenceBasis,
   Importance,
-  RumorType,
   UpdateItem,
 } from "@/lib/types";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 
-const CATEGORY_LABELS: Record<Category, string> = {
-  new_model: "New Model",
-  new_feature: "New Feature",
-  pricing: "Pricing & Limits",
-  deprecation: "Deprecation",
-  coding_tool: "Coding Tool / SDK",
-  bugfix: "Bug Fix",
-  research: "Research",
-  gpu_accelerator: "GPU & Accelerators",
-  cpu_silicon: "CPU & Silicon",
-  memory_foundry: "Memory & Foundry",
-  local_ai_hw: "Local AI Compute",
-  driver_runtime: "Drivers & Runtimes",
-  benchmark: "Benchmarks",
-};
-
-const IMPORTANCE: Record<
+const IMPORTANCE_TONE: Record<
   Importance,
-  { label: string; tone: "negative" | "info" | "neutral" }
+  "negative" | "info" | "neutral"
 > = {
-  major: { label: "MAJOR", tone: "negative" },
-  minor: { label: "MINOR", tone: "info" },
-  patch: { label: "PATCH", tone: "neutral" },
+  major: "negative",
+  minor: "info",
+  patch: "neutral",
 };
 
 const CREDIBILITY: Record<
   CredibilityLevel,
-  { label: string; tone: "positive" | "caution" | "negative" | "neutral"; icon: typeof ShieldCheck }
+  { tone: "positive" | "caution" | "negative" | "neutral"; icon: typeof ShieldCheck }
 > = {
-  high: { label: "HIGH", tone: "positive", icon: ShieldCheck },
-  medium: { label: "MEDIUM", tone: "caution", icon: AlertTriangle },
-  low: { label: "LOW", tone: "negative", icon: ShieldAlert },
-  unverified: { label: "UNVERIFIED", tone: "neutral", icon: AlertCircle },
-};
-
-const RUMOR_TYPE_LABELS: Record<RumorType, string> = {
-  unreleased_leak: "Unreleased Leak",
-  insider_report: "Insider Report",
-  community_buzz: "Community Buzz",
-  early_research: "Early Research",
-};
-
-const EVIDENCE_BASIS_LABELS: Record<EvidenceBasis, string> = {
-  code_or_ui_artifact: "Code / UI Artifact",
-  multiple_reports: "Multiple Reports",
-  named_insider: "Named Insider",
-  single_source: "Single Source",
-  speculation: "Speculation",
+  high: { tone: "positive", icon: ShieldCheck },
+  medium: { tone: "caution", icon: AlertTriangle },
+  low: { tone: "negative", icon: ShieldAlert },
+  unverified: { tone: "neutral", icon: AlertCircle },
 };
 
 const CARD_CLASS =
@@ -123,9 +90,11 @@ function Bullets({ lines, tone }: { lines: string[]; tone: "accent" | "signal" }
 export const RumorCard = memo(function RumorCard({
   item,
   evaluatorModel,
+  dict,
 }: {
   item: UpdateItem;
   evaluatorModel: string;
+  dict: Dictionary;
 }) {
   const rumor = item.rumor;
   if (!rumor) return null;
@@ -140,7 +109,7 @@ export const RumorCard = memo(function RumorCard({
           <Badge tone={cred.tone}>
             <CredIcon aria-hidden="true" className="h-3 w-3" />
             <span translate="no">
-              {cred.label} · {rumor.credibilityScore}/100
+              {dict.labels.credibility[rumor.credibility]} · {rumor.credibilityScore}/100
             </span>
           </Badge>
           <Badge tone="neutral">
@@ -155,17 +124,17 @@ export const RumorCard = memo(function RumorCard({
             ·
           </span>
           <span className="text-[11px] font-medium text-tone-caution-fg">
-            {RUMOR_TYPE_LABELS[rumor.rumorType]}
+            {dict.labels.rumorTypes[rumor.rumorType]}
           </span>
           <span aria-hidden="true" className="text-ink-subtle">
             ·
           </span>
           <span className="text-[11px] text-ink-subtle">
-            {EVIDENCE_BASIS_LABELS[rumor.evidenceBasis]}
+            {dict.labels.evidence[rumor.evidenceBasis]}
           </span>
           {corroborations.length > 1 ? (
             <Badge tone="indigo">
-              Corroborated · <span translate="no">{corroborations.length}</span> Sources
+              <span translate="no">{dict.cards.corroborated(corroborations.length)}</span>
             </Badge>
           ) : null}
         </div>
@@ -177,28 +146,28 @@ export const RumorCard = memo(function RumorCard({
 
       <div className="inset-panel mt-3.5 space-y-1.5 rounded-md p-3 text-xs text-ink-muted">
         <p>
-          <strong className="font-semibold text-ink">Core Claim: </strong>
+          <strong className="font-semibold text-ink">{dict.cards.coreClaim}: </strong>
           {rumor.claim}
         </p>
         {rumor.impact ? (
           <p>
-            <strong className="font-semibold text-ink">Why It Matters: </strong>
+            <strong className="font-semibold text-ink">{dict.cards.whyItMatters}: </strong>
             {rumor.impact}
           </p>
         ) : null}
         <p>
-          <strong className="font-semibold text-ink">Evidence / Basis: </strong>
+          <strong className="font-semibold text-ink">{dict.cards.evidenceBasis}: </strong>
           {rumor.evidenceSummary}
         </p>
         <p className="text-ink-subtle">
-          <strong className="font-semibold text-ink-muted">Caveat / Unconfirmed: </strong>
+          <strong className="font-semibold text-ink-muted">{dict.cards.caveat}: </strong>
           {rumor.caveat}
         </p>
       </div>
 
       <div className={FOOTER_CLASS}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone="neutral">{CATEGORY_LABELS[item.category]}</Badge>
+          <Badge tone="neutral">{dict.labels.categories[item.category]}</Badge>
           <Badge
             tone={rumor.evaluatedBy !== "rule" ? "positive" : "neutral"}
             wrap
@@ -207,10 +176,10 @@ export const RumorCard = memo(function RumorCard({
             <Sparkles aria-hidden="true" className="h-3 w-3 shrink-0" />
             <span translate="no" className="min-w-0 break-all">
               {rumor.evaluatedBy === "openrouter"
-                ? `Evaluated by OpenRouter (${rumor.model ?? evaluatorModel})`
+                ? dict.cards.evaluatedByOpenRouter(rumor.model ?? evaluatorModel)
                 : rumor.evaluatedBy === "gemini"
-                  ? `Evaluated by Gemini (${rumor.model ?? evaluatorModel})`
-                  : "Heuristic Eval"}
+                  ? dict.cards.evaluatedByGemini(rumor.model ?? evaluatorModel)
+                  : dict.cards.heuristicEval}
             </span>
           </Badge>
         </div>
@@ -238,7 +207,7 @@ export const RumorCard = memo(function RumorCard({
               rel="noopener noreferrer"
               className={cn(SOURCE_LINK, "text-tone-caution-fg hover:bg-tone-caution-bg")}
             >
-              <span>Read Source</span>
+              <span>{dict.cards.readSource}</span>
               <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
             </a>
           )}
@@ -250,19 +219,20 @@ export const RumorCard = memo(function RumorCard({
 
 export const OfficialCard = memo(function OfficialCard({
   item,
+  dict,
 }: {
   item: UpdateItem;
+  dict: Dictionary;
 }) {
-  const imp = IMPORTANCE[item.importance];
   return (
     <article className={cn(CARD_CLASS, "rail-accent")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={imp.tone}>
-            <span translate="no">{imp.label}</span>
+          <Badge tone={IMPORTANCE_TONE[item.importance]}>
+            <span translate="no">{dict.labels.importance[item.importance]}</span>
           </Badge>
           {isPrereleaseItem(item) ? (
-            <Badge tone="violet">PRE-RELEASE</Badge>
+            <Badge tone="violet">{dict.cards.preRelease}</Badge>
           ) : null}
           <Badge tone="neutral">
             <span translate="no">{item.vendor}</span>
@@ -281,19 +251,19 @@ export const OfficialCard = memo(function OfficialCard({
 
       {item.devImpact && !isGenericDevImpact(item.devImpact) ? (
         <div className="inset-panel mt-3 rounded-md px-3 py-2 text-xs text-ink-muted">
-          <strong className="font-semibold text-ink">Developer Note: </strong>
+          <strong className="font-semibold text-ink">{dict.cards.developerNote}: </strong>
           {item.devImpact}
         </div>
       ) : null}
 
       <div className={FOOTER_CLASS}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone="neutral">{CATEGORY_LABELS[item.category]}</Badge>
+          <Badge tone="neutral">{dict.labels.categories[item.category]}</Badge>
           {item.audiences.includes("developer") ? (
-            <Badge tone="sky">Developers</Badge>
+            <Badge tone="sky">{dict.cards.developers}</Badge>
           ) : null}
           {item.audiences.includes("general") ? (
-            <Badge tone="violet">General</Badge>
+            <Badge tone="violet">{dict.cards.general}</Badge>
           ) : null}
         </div>
 
@@ -303,7 +273,7 @@ export const OfficialCard = memo(function OfficialCard({
           rel="noopener noreferrer"
           className={SOURCE_LINK}
         >
-          <span>Read Source</span>
+          <span>{dict.cards.readSource}</span>
           <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
         </a>
       </div>

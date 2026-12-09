@@ -2,8 +2,15 @@
 
 import { RefreshCw, X } from "lucide-react";
 import { Button, IconButton } from "./ui";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 
-export function UpdateBanner({ onDismiss }: { onDismiss: () => void }) {
+export function UpdateBanner({
+  onDismiss,
+  dict,
+}: {
+  onDismiss: () => void;
+  dict: Dictionary;
+}) {
   return (
     <div
       role="status"
@@ -16,9 +23,9 @@ export function UpdateBanner({ onDismiss }: { onDismiss: () => void }) {
             <RefreshCw aria-hidden="true" className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-ink">New version available</p>
+            <p className="text-xs font-semibold text-ink">{dict.banner.newVersion}</p>
             <p className="truncate text-[11px] text-ink-subtle">
-              Refresh to load the latest interface.
+              {dict.banner.refreshHint}
             </p>
           </div>
         </div>
@@ -30,9 +37,9 @@ export function UpdateBanner({ onDismiss }: { onDismiss: () => void }) {
             className="min-h-10 sm:min-h-8"
           >
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>Refresh</span>
+            <span>{dict.banner.refresh}</span>
           </Button>
-          <IconButton onClick={onDismiss} aria-label="Dismiss update notice">
+          <IconButton onClick={onDismiss} aria-label={dict.banner.dismiss}>
             <X aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </div>

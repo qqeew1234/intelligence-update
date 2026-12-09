@@ -1,19 +1,6 @@
+import { LoadingFallback } from "@/components/LoadingFallback";
+import { en } from "@/lib/i18n/dictionaries/en";
+
 export default function Loading() {
-  return (
-    <main aria-busy="true" className="mx-auto max-w-feed px-4 pb-16 pt-6">
-      <p role="status" className="sr-only">
-        Loading updates…
-      </p>
-      <div aria-hidden="true" className="animate-pulse">
-        <div className="surface-card h-10 w-56 rounded-md" />
-        <div className="surface-card mt-5 h-12 rounded-lg" />
-        <div className="surface-card mt-3 h-28 rounded-lg" />
-        <div className="mt-3.5 flex flex-col gap-3.5">
-          <div className="surface-card h-44 rounded-lg" />
-          <div className="surface-card h-44 rounded-lg" />
-          <div className="surface-card h-44 rounded-lg" />
-        </div>
-      </div>
-    </main>
-  );
+  return <LoadingFallback dict={en} />;
 }

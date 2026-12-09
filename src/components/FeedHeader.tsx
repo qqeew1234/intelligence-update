@@ -1,10 +1,14 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Cpu, Monitor, Moon, Radio, Sparkles, Sun } from "lucide-react";
 import { RelativeTime } from "./FeedTime";
 import { Button, cn, segmentClass } from "./ui";
 import { getDomainRoutePrefix } from "@/lib/vendors";
+import type { Locale } from "@/lib/i18n/config";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 import type { Domain } from "@/lib/types";
 import type { PollStatus } from "@/hooks/useFeedPolling";
 
@@ -12,6 +16,8 @@ export type ThemePreference = "system" | "light" | "dark";
 
 interface FeedHeaderProps {
   domain: Domain;
+  locale: Locale;
+  dict: Dictionary;
   initialVendor?: string;
   sourcesCount: number;
   sourcesOpen: boolean;
@@ -25,14 +31,10 @@ interface FeedHeaderProps {
   activeTotal: number;
 }
 
-const THEME_OPTIONS = [
-  { id: "system", label: "Auto", icon: Monitor },
-  { id: "light", label: "Light", icon: Sun },
-  { id: "dark", label: "Dark", icon: Moon },
-] as const;
-
 export function FeedHeader({
   domain,
+  locale,
+  dict,
   initialVendor,
   sourcesCount,
   sourcesOpen,
@@ -45,6 +47,34 @@ export function FeedHeader({
   filteredCount,
   activeTotal,
 }: FeedHeaderProps) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // Soft locale navigation does not re-render the root layout, so keep
+  // <html lang> in sync with the route-derived locale on the client.
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  const prefix = locale === "ko" ? "/ko" : "";
+
+  const themeOptions = [
+    { id: "system" as const, label: dict.header.themeAuto, icon: Monitor },
+    { id: "light" as const, label: dict.header.themeLight, icon: Sun },
+    { id: "dark" as const, label: dict.header.themeDark, icon: Moon },
+  ];
+
+  const localizedHref = (target: Locale) => {
+    const current = pathname ?? `${prefix}${getDomainRoutePrefix(domain)}`;
+    const stripped =
+      current === "/ko" ? "/" : current.startsWith("/ko/") ? current.slice(3) : current;
+    const base = target === "ko" ? `/ko${stripped}` : stripped;
+    const query = searchParams?.toString();
+    return query ? `${base}?${query}` : base;
+  };
+
+  const rememberLocale = (target: Locale) => {
+    document.cookie = `pulse-lang=${target}; path=/; max-age=31536000; samesite=lax`;
+  };
+
   return (
     <header className="mx-auto max-w-feed px-4 pb-3 pt-4 sm:pt-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -58,7 +88,7 @@ export function FeedHeader({
           />
           {initialVendor ? (
             <Link
-              href={getDomainRoutePrefix(domain)}
+              href={`${prefix}${getDomainRoutePrefix(domain)}`}
               translate="no"
               className="text-xl font-bold tracking-tight text-ink sm:text-2xl"
             >
@@ -74,11 +104,11 @@ export function FeedHeader({
           )}
 
           <nav
-            aria-label="Feed domain"
+            aria-label={dict.aria.feedDomain}
             className="inset-panel inline-flex items-center rounded-md p-0.5"
           >
             <Link
-              href="/ai"
+              href={`${prefix}/ai`}
               translate="no"
               aria-current={domain === "ai" ? "page" : undefined}
               className={segmentClass(domain === "ai")}
@@ -87,13 +117,13 @@ export function FeedHeader({
               <span>AI</span>
             </Link>
             <Link
-              href="/compute"
+              href={`${prefix}/compute`}
               translate="no"
               aria-current={domain === "hardware" ? "page" : undefined}
               className={segmentClass(domain === "hardware")}
             >
               <Cpu aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>Compute</span>
+              <span>{dict.breadcrumb.compute}</span>
             </Link>
           </nav>
         </div>
@@ -106,22 +136,45 @@ export function FeedHeader({
           >
             <Radio aria-hidden="true" className="h-3.5 w-3.5 text-success" />
             <span>
-              Sources (<span translate="no">{sourcesCount}</span>)
+              {dict.header.sources} (<span translate="no">{sourcesCount}</span>)
             </span>
           </Button>
 
           <div
             role="group"
-            aria-label="Theme mode"
+            aria-label={dict.header.language}
             className="inset-panel inline-flex items-center rounded-md p-0.5"
           >
-            {THEME_OPTIONS.map(({ id, label, icon: Icon }) => (
+            <Link
+              href={localizedHref("en")}
+              onClick={() => rememberLocale("en")}
+              aria-current={locale === "en" ? "page" : undefined}
+              className={segmentClass(locale === "en")}
+            >
+              <span>{dict.header.langEn}</span>
+            </Link>
+            <Link
+              href={localizedHref("ko")}
+              onClick={() => rememberLocale("ko")}
+              aria-current={locale === "ko" ? "page" : undefined}
+              className={segmentClass(locale === "ko")}
+            >
+              <span>{dict.header.langKo}</span>
+            </Link>
+          </div>
+
+          <div
+            role="group"
+            aria-label={dict.aria.themeMode}
+            className="inset-panel inline-flex items-center rounded-md p-0.5"
+          >
+            {themeOptions.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => onSelectTheme(id)}
                 aria-pressed={theme === id}
-                title={`Theme: ${label}`}
+                title={dict.header.themeTitle(label)}
                 className={segmentClass(theme === id)}
               >
                 <Icon aria-hidden="true" className="h-3.5 w-3.5" />
@@ -135,9 +188,10 @@ export function FeedHeader({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-ink-subtle">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
-            Last checked:{" "}
+            {dict.header.lastChecked}{" "}
             <RelativeTime
               iso={lastSyncedAt}
+              locale={locale}
               className="font-medium text-ink-muted"
             />
           </span>
@@ -155,26 +209,26 @@ export function FeedHeader({
             />
             <span>
               {pollStatus === "error"
-                ? "Refresh failed · showing last loaded updates"
+                ? dict.header.refreshFailed
                 : pollStatus === "refreshing"
-                  ? "Refreshing…"
-                  : "Auto-sync 30m · Auto-refresh 5m"}
+                  ? dict.header.refreshing
+                  : dict.header.autoSync}
             </span>
           </span>
         </div>
         <span>
-          Showing{" "}
+          {dict.header.showing}{" "}
           <strong translate="no" className="font-semibold text-ink">
             {visibleCount}
           </strong>{" "}
-          of{" "}
+          {dict.header.of}{" "}
           <span translate="no" className="font-medium text-ink-muted">
             {filteredCount}
           </span>
           {filteredCount !== activeTotal ? (
             <span translate="no" className="text-ink-subtle">
               {" "}
-              ({activeTotal} in feed)
+              {dict.header.inFeed(activeTotal)}
             </span>
           ) : null}
         </span>

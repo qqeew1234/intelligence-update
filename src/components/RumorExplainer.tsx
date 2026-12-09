@@ -1,15 +1,18 @@
 import { AlertTriangle } from "lucide-react";
 import type { EvaluatorInfo } from "@/hooks/useFeedPolling";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 import type { Domain } from "@/lib/types";
 
 export function RumorExplainer({
   domain,
   rumorSourceCount,
   evaluator,
+  dict,
 }: {
   domain: Domain;
   rumorSourceCount: number;
   evaluator: EvaluatorInfo;
+  dict: Dictionary;
 }) {
   return (
     <div className="mb-3 flex items-start gap-2.5 rounded-md border border-tone-caution-ring bg-tone-caution-bg px-3.5 py-2.5 text-xs text-tone-caution-fg">
@@ -19,27 +22,19 @@ export function RumorExplainer({
       />
       <div className="space-y-1">
         <p>
-          <strong className="font-semibold text-ink">How Signals Works:</strong>{" "}
+          <strong className="font-semibold text-ink">{dict.explainer.title}</strong>{" "}
           {domain === "hardware"
-            ? "Collects silicon/GPU leaks, foundry & HBM supply-chain reports, architecture deep dives, and community threads across "
-            : "Collects unconfirmed leaks, press scoops, early papers, and community threads across "}
-          <span translate="no">{rumorSourceCount}</span> sources every hour.
+            ? dict.explainer.collectsHw(rumorSourceCount)
+            : dict.explainer.collectsAi(rumorSourceCount)}
         </p>
         <p>
-          Incoming items pass 2-stage deduplication (canonical URL matching + 72h
-          semantic clustering that merges corroborating sources), spam filtering, and
-          structured briefing synthesis (claim, impact, evidence, caveat) with 0–100
-          credibility scoring{" "}
+          {dict.explainer.body}{" "}
           {evaluator.mode === "openrouter" ? (
-            <>
-              by <span translate="no">OpenRouter ({evaluator.model})</span>
-            </>
+            <span translate="no">{dict.explainer.byOpenRouter(evaluator.model)}</span>
           ) : evaluator.mode === "gemini" ? (
-            <>
-              by <span translate="no">Gemini ({evaluator.model})</span>
-            </>
+            <span translate="no">{dict.explainer.byGemini(evaluator.model)}</span>
           ) : (
-            "via rule-based fallback"
+            dict.explainer.ruleFallback
           )}
           .
         </p>

@@ -10,6 +10,7 @@ import {
   Terminal,
   User,
 } from "lucide-react";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 import type { CredibilityFilter } from "@/lib/filter";
 import { isRumorType, type FeedFilterState } from "@/lib/feedFilterParams";
 import type { Audience, Domain, RumorType, Track } from "@/lib/types";
@@ -37,6 +38,7 @@ export interface FilterDockActions {
 
 interface FilterDockProps {
   domain: Domain;
+  dict: Dictionary;
   filters: FeedFilterState;
   actions: FilterDockActions;
   handleTrackTabKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
@@ -54,6 +56,7 @@ const INACTIVE_FILTER =
 
 export function FilterDock({
   domain,
+  dict,
   filters,
   actions,
   handleTrackTabKeyDown,
@@ -99,7 +102,7 @@ export function FilterDock({
             <div
               className="flex shrink-0 items-center gap-1.5"
               role="tablist"
-              aria-label="Feed tracks"
+              aria-label={dict.aria.feedTracks}
             >
               <button
                 type="button"
@@ -118,7 +121,7 @@ export function FilterDock({
                 )}
               >
                 <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-                <span>Official</span>
+                <span>{dict.filter.officialTab}</span>
                 <span
                   translate="no"
                   className="hidden rounded-sm px-1.5 text-[11px] min-[480px]:inline-flex"
@@ -144,7 +147,7 @@ export function FilterDock({
                 )}
               >
                 <Radar aria-hidden="true" className="h-4 w-4" />
-                <span>Signals</span>
+                <span>{dict.filter.signalsTab}</span>
                 <span
                   translate="no"
                   className="hidden rounded-sm px-1.5 text-[11px] min-[480px]:inline-flex"
@@ -155,24 +158,25 @@ export function FilterDock({
             </div>
 
             <label htmlFor="feed-search" className="sr-only">
-              Search updates
+              {dict.aria.searchUpdates}
             </label>
             <SearchField
               icon={Search}
               id="feed-search"
               type="search"
-              aria-label="Search updates"
+              aria-label={dict.aria.searchUpdates}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onClear={() => setSearchQuery("")}
+              clearLabel={dict.aria.clearSearch}
               placeholder={
                 domain === "hardware"
                   ? activeTrack === "official"
-                    ? "Search GPUs, chips, CUDA, ROCm, MLX..."
-                    : "Search silicon signals, HBM, benchmarks..."
+                    ? dict.filter.searchPlaceholderOfficialHw
+                    : dict.filter.searchPlaceholderRumorHw
                   : activeTrack === "official"
-                    ? "Search models, features, SDKs..."
-                    : "Search signals, leaks, analysis..."
+                    ? dict.filter.searchPlaceholderOfficialAi
+                    : dict.filter.searchPlaceholderRumorAi
               }
               className="sm:ml-auto sm:max-w-64"
             />
@@ -187,9 +191,9 @@ export function FilterDock({
               <>
                 {(
                   [
-                    { id: "all", label: "All", icon: Filter },
-                    { id: "developer", label: "Developers", icon: Terminal },
-                    { id: "general", label: "General", icon: User },
+                    { id: "all", label: dict.filter.audienceAll, icon: Filter },
+                    { id: "developer", label: dict.filter.audienceDeveloper, icon: Terminal },
+                    { id: "general", label: dict.filter.audienceGeneral, icon: User },
                   ] as const
                 ).map(({ id, label, icon: Icon }) => (
                   <button
@@ -216,7 +220,7 @@ export function FilterDock({
                     majorOnly ? toneClass("negative") : INACTIVE_FILTER
                   )}
                 >
-                  <span>Major Only</span>
+                  <span>{dict.filter.majorOnly}</span>
                 </button>
 
                 <button
@@ -235,7 +239,7 @@ export function FilterDock({
                       subscribedOnly && "fill-current"
                     )}
                   />
-                  <span>Pinned ({pinnedVendors.length})</span>
+                  <span>{dict.filter.pinned(pinnedVendors.length)}</span>
                 </button>
 
                 <button
@@ -244,15 +248,15 @@ export function FilterDock({
                   aria-pressed={includePrereleases}
                   title={
                     includePrereleases
-                      ? "Hide pre-release builds"
-                      : "Show hidden pre-release builds"
+                      ? dict.filter.hidePrereleases
+                      : dict.filter.showPrereleases
                   }
                   className={cn(
                     FILTER_BUTTON,
                     includePrereleases ? toneClass("violet") : INACTIVE_FILTER
                   )}
                 >
-                  <span>Pre-releases</span>
+                  <span>{dict.filter.prereleases}</span>
                   {hiddenPrereleaseCount > 0 ? (
                     <span translate="no" className="font-bold">
                       {hiddenPrereleaseCount}
@@ -264,10 +268,10 @@ export function FilterDock({
               <>
                 {(
                   [
-                    { id: "all", label: "All Credibility" },
-                    { id: "high", label: "High" },
-                    { id: "medium_plus", label: "Medium+" },
-                    { id: "unverified_low", label: "Unverified / Low" },
+                    { id: "all", label: dict.filter.credibilityAll },
+                    { id: "high", label: dict.filter.credibilityHigh },
+                    { id: "medium_plus", label: dict.filter.credibilityMediumPlus },
+                    { id: "unverified_low", label: dict.filter.credibilityUnverifiedLow },
                   ] as const
                 ).map(({ id, label }) => (
                   <button
@@ -294,24 +298,24 @@ export function FilterDock({
                       setRumorTypeFilter(value);
                     }
                   }}
-                  aria-label="Filter by signal type"
+                  aria-label={dict.filter.signalTypeFilter}
                   className="inset-panel h-10 rounded-md px-2.5 text-xs font-medium text-ink sm:h-8"
                 >
                   <option value="all" className="bg-surface text-ink">
-                    All Signal Types
+                    {dict.filter.allSignalTypes}
                   </option>
-                  <option value="unreleased_leak" className="bg-surface text-ink">
-                    Unreleased Leaks
-                  </option>
-                  <option value="insider_report" className="bg-surface text-ink">
-                    Insider Reports
-                  </option>
-                  <option value="community_buzz" className="bg-surface text-ink">
-                    Community Buzz
-                  </option>
-                  <option value="early_research" className="bg-surface text-ink">
-                    Early Research
-                  </option>
+                  {(
+                    [
+                      "unreleased_leak",
+                      "insider_report",
+                      "community_buzz",
+                      "early_research",
+                    ] as const
+                  ).map((value) => (
+                    <option key={value} value={value} className="bg-surface text-ink">
+                      {dict.labels.rumorTypes[value]}
+                    </option>
+                  ))}
                 </select>
               </>
             )}
@@ -324,7 +328,7 @@ export function FilterDock({
               aria-pressed={selectedVendor === "all"}
               className={cn(chipClasses(selectedVendor === "all", tone), "px-3")}
             >
-              All Vendors
+              {dict.filter.allVendors}
             </button>
 
             {activeVendors.map((vendor) => {
@@ -348,8 +352,12 @@ export function FilterDock({
                     <button
                       type="button"
                       onClick={() => togglePinVendor(vendor)}
-                      title={isPinned ? `Unpin ${vendor}` : `Pin ${vendor}`}
-                      aria-label={`Toggle ${vendor} subscription`}
+                      title={
+                        isPinned
+                          ? dict.filter.unpinVendor(vendor)
+                          : dict.filter.pinVendor(vendor)
+                      }
+                      aria-label={dict.aria.toggleSubscription(vendor)}
                       aria-pressed={isPinned}
                       className="inline-flex h-full min-h-10 items-center px-2.5 opacity-80 transition-opacity hover:opacity-100 sm:min-h-8"
                     >

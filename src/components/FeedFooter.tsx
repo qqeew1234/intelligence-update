@@ -2,52 +2,48 @@ import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { getVendorHomepage, type VendorHubInfo } from "@/lib/vendors";
 import { SectionLabel, chipClasses, cn } from "./ui";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
+import type { Locale } from "@/lib/i18n/config";
 import type { Domain } from "@/lib/types";
 
 export function FeedFooter({
   domain,
   vendorHubs,
+  locale,
+  dict,
 }: {
   domain: Domain;
   vendorHubs: VendorHubInfo[];
+  locale: Locale;
+  dict: Dictionary;
 }) {
+  const prefix = locale === "ko" ? "/ko" : "";
+  const linkClass =
+    "inline-flex min-h-10 items-center transition-colors hover:text-ink sm:min-h-8";
   return (
     <footer className="mx-auto mt-8 max-w-feed px-4 pb-6">
       <div className="surface-card rounded-md px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionLabel>
-            {domain === "hardware" ? "Compute Vendor Sites" : "AI Vendor Sites"}
+            {domain === "hardware"
+              ? dict.footer.vendorSitesHw
+              : dict.footer.vendorSitesAi}
           </SectionLabel>
           <div className="flex flex-wrap items-center gap-x-3 text-[11px] font-medium text-ink-subtle">
-            <Link
-              href="/ai"
-              className="inline-flex min-h-10 items-center transition-colors hover:text-ink sm:min-h-8"
-            >
-              AI Feed
+            <Link href={`${prefix}/ai`} className={linkClass}>
+              {dict.footer.aiFeed}
             </Link>
-            <Link
-              href="/compute"
-              className="inline-flex min-h-10 items-center transition-colors hover:text-ink sm:min-h-8"
-            >
-              Compute Feed
+            <Link href={`${prefix}/compute`} className={linkClass}>
+              {dict.footer.computeFeed}
             </Link>
-            <a
-              href="/ai/rss.xml"
-              className="inline-flex min-h-10 items-center transition-colors hover:text-ink sm:min-h-8"
-            >
-              AI RSS
+            <a href="/ai/rss.xml" className={linkClass}>
+              {dict.footer.aiRss}
             </a>
-            <a
-              href="/compute/rss.xml"
-              className="inline-flex min-h-10 items-center transition-colors hover:text-ink sm:min-h-8"
-            >
-              Compute RSS
+            <a href="/compute/rss.xml" className={linkClass}>
+              {dict.footer.computeRss}
             </a>
-            <a
-              href="/sitemap.xml"
-              className="inline-flex min-h-10 items-center transition-colors hover:text-ink sm:min-h-8"
-            >
-              Sitemap
+            <a href="/sitemap.xml" className={linkClass}>
+              {dict.footer.sitemap}
             </a>
           </div>
         </div>
@@ -63,7 +59,7 @@ export function FeedFooter({
                 target="_blank"
                 rel="noopener noreferrer"
                 translate="no"
-                title={`${hub.vendor} homepage (opens in a new tab)`}
+                title={dict.footer.homepageTitle(hub.vendor)}
                 className={cn(
                   chipClasses(false),
                   "inline-flex items-center gap-1 whitespace-nowrap px-3 text-[11px]"

@@ -20,6 +20,9 @@ const SourcesModal = dynamic(
   () => import("./SourcesModal").then((m) => m.SourcesModal),
   { ssr: false }
 );
+import type { Locale } from "@/lib/i18n/config";
+import { getDictionary } from "@/lib/i18n/dictionaries";
+import { localizeItem } from "@/lib/localize";
 import { parseStringArray } from "@/lib/persistentState";
 import {
   THEME_COLOR_DARK,
@@ -38,6 +41,7 @@ import type {
 
 interface UpdateFeedClientProps {
   domain?: Domain;
+  locale?: Locale;
   initialVendor?: string;
   initialUpdates: UpdateItem[];
   initialLastSyncedAt: string | null;
@@ -55,6 +59,7 @@ const PAGE_SIZE = 20;
 
 export function UpdateFeedClient({
   domain = "ai",
+  locale = "en",
   initialVendor,
   initialUpdates,
   initialLastSyncedAt,
@@ -286,6 +291,11 @@ export function UpdateFeedClient({
     () => filteredUpdates.slice(0, visibleCount),
     [filteredUpdates, visibleCount]
   );
+  const dict = getDictionary(locale);
+  const localizedVisibleUpdates = useMemo(
+    () => visibleUpdates.map((item) => localizeItem(item, locale)),
+    [visibleUpdates, locale]
+  );
   const hasMore = visibleUpdates.length < filteredUpdates.length;
 
   useEffect(() => {
@@ -351,10 +361,12 @@ export function UpdateFeedClient({
   };
 
   return (
-    <RelativeTimeProvider>
+    <RelativeTimeProvider locale={locale}>
     <div className="min-h-screen pb-16">
       <FeedHeader
         domain={domain}
+        locale={locale}
+        dict={dict}
         initialVendor={initialVendor}
         sourcesCount={sources.length}
         sourcesOpen={sourcesOpen}
@@ -370,6 +382,7 @@ export function UpdateFeedClient({
 
       <FilterDock
         domain={domain}
+        dict={dict}
         filters={filters}
         actions={{
           setActiveTrack,
@@ -399,13 +412,14 @@ export function UpdateFeedClient({
           aria-labelledby={`track-tab-${activeTrack}`}
         >
         {initialVendor && (
-          <VendorBreadcrumb domain={domain} vendor={initialVendor} />
+          <VendorBreadcrumb domain={domain} vendor={initialVendor} locale={locale} dict={dict} />
         )}
         {activeTrack === "rumor" && (
           <RumorExplainer
             domain={domain}
             rumorSourceCount={rumorSources.length}
             evaluator={evaluator}
+            dict={dict}
           />
         )}
 
@@ -417,14 +431,20 @@ export function UpdateFeedClient({
             }
             searchQuery={searchQuery}
             onReset={resetActiveFilters}
+            dict={dict}
           />
         ) : (
           <div className="flex flex-col gap-3.5">
-            {visibleUpdates.map((item) =>
+            {localizedVisibleUpdates.map((item) =>
               item.track === "rumor" && item.rumor ? (
-                <RumorCard key={item.id} item={item} evaluatorModel={evaluator.model} />
+                <RumorCard
+                  key={item.id}
+                  item={item}
+                  evaluatorModel={evaluator.model}
+                  dict={dict}
+                />
               ) : (
-                <OfficialCard key={item.id} item={item} />
+                <OfficialCard key={item.id} item={item} dict={dict} />
               ),
             )}
 
@@ -441,7 +461,7 @@ export function UpdateFeedClient({
                     )
                   }
                 >
-                  <span>Load more updates</span>
+                  <span>{dict.loadMore}</span>
                   <span translate="no" className="text-ink-subtle">
                     ({visibleUpdates.length} / {filteredUpdates.length})
                   </span>
@@ -453,10 +473,11 @@ export function UpdateFeedClient({
         </div>
       </main>
 
-      <FeedFooter domain={domain} vendorHubs={vendorHubs} />
+      <FeedFooter domain={domain} vendorHubs={vendorHubs} locale={locale} dict={dict} />
 
       {sourcesOpen && (
         <SourcesModal
+          dict={dict}
           sources={sources}
           officialSources={officialSources}
           rumorSources={rumorSources}
@@ -468,7 +489,10 @@ export function UpdateFeedClient({
       )}
 
       {showUpdateBanner && (
-        <UpdateBanner onDismiss={() => setDismissedBuildId(availableBuildId)} />
+        <UpdateBanner
+          onDismiss={() => setDismissedBuildId(availableBuildId)}
+          dict={dict}
+        />
       )}
     </div>
     </RelativeTimeProvider>

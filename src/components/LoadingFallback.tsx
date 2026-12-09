@@ -1,0 +1,21 @@
+import type { Dictionary } from "@/lib/i18n/dictionaries";
+
+export function LoadingFallback({ dict }: { dict: Dictionary }) {
+  return (
+    <main aria-busy="true" className="mx-auto max-w-feed px-4 pb-16 pt-6">
+      <p role="status" className="sr-only">
+        {dict.loading.loadingUpdates}
+      </p>
+      <div aria-hidden="true" className="animate-pulse">
+        <div className="surface-card h-10 w-56 rounded-md" />
+        <div className="surface-card mt-5 h-12 rounded-lg" />
+        <div className="surface-card mt-3 h-28 rounded-lg" />
+        <div className="mt-3.5 flex flex-col gap-3.5">
+          <div className="surface-card h-44 rounded-lg" />
+          <div className="surface-card h-44 rounded-lg" />
+          <div className="surface-card h-44 rounded-lg" />
+        </div>
+      </div>
+    </main>
+  );
+}

@@ -2,19 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type { SourceConfig, SourceType, SyncSourceReport } from "@/lib/types";
+import type { SourceConfig, SyncSourceReport } from "@/lib/types";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { Badge, IconButton, SectionLabel } from "./ui";
 
-const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
-  rss: "RSS",
-  atom: "GitHub Atom",
-  openrouter_models: "Model API",
-  html_changelog: "Changelog Diff",
-  hn_algolia: "HN API",
-  hf_daily_papers: "HF Papers API",
-};
-
 interface SourcesModalProps {
+  dict: Dictionary;
   sources: SourceConfig[];
   officialSources: SourceConfig[];
   rumorSources: SourceConfig[];
@@ -25,6 +18,7 @@ interface SourcesModalProps {
 }
 
 export function SourcesModal({
+  dict,
   sources,
   officialSources,
   rumorSources,
@@ -102,22 +96,22 @@ export function SourcesModal({
               id="sources-title"
               className="text-base font-semibold text-ink"
             >
-              Monitored Sources (<span translate="no">{sources.length}</span>)
+              {dict.sourcesModal.title} (<span translate="no">{sources.length}</span>)
             </h3>
             <p className="mt-0.5 text-xs text-ink-subtle">
               {syncLogs.length > 0
-                ? `Latest sync: ${okSourceCount}/${sources.length} healthy`
-                : "No sync runs recorded yet."}
+                ? dict.sourcesModal.latestSync(okSourceCount, sources.length)
+                : dict.sourcesModal.noSyncRuns}
             </p>
           </div>
-          <IconButton onClick={onClose} aria-label="Close">
+          <IconButton onClick={onClose} aria-label={dict.aria.close}>
             <X aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </div>
 
         {[
-          { title: `Official Sources (${officialSources.length})`, items: officialSources },
-          { title: `Signal Sources (${rumorSources.length})`, items: rumorSources },
+          { title: dict.sourcesModal.officialSources(officialSources.length), items: officialSources },
+          { title: dict.sourcesModal.signalSources(rumorSources.length), items: rumorSources },
         ].map((group) => (
           <div key={group.title} className="mt-4">
             <SectionLabel>{group.title}</SectionLabel>
@@ -134,7 +128,7 @@ export function SourcesModal({
                         <Badge tone="neutral">
                           <span translate="no">{src.vendor}</span>
                         </Badge>
-                        <Badge tone="info">{SOURCE_TYPE_LABELS[src.type]}</Badge>
+                        <Badge tone="info">{dict.sourcesModal.types[src.type]}</Badge>
                       </div>
                       <a
                         href={src.url}
@@ -153,11 +147,11 @@ export function SourcesModal({
                       {report ? (
                         <Badge tone={report.status === "ok" ? "positive" : "negative"}>
                           {report.status === "ok"
-                            ? `OK (${report.fetchedCount})`
-                            : "Error"}
+                            ? dict.sourcesModal.ok(report.fetchedCount)
+                            : dict.sourcesModal.error}
                         </Badge>
                       ) : (
-                        <Badge tone="neutral">Pending</Badge>
+                        <Badge tone="neutral">{dict.sourcesModal.pending}</Badge>
                       )}
                     </div>
                   </div>
