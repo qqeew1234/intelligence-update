@@ -1,3 +1,5 @@
+import type { Locale } from "./i18n/config";
+
 export type Domain = "ai" | "hardware";
 
 export type Track = "official" | "rumor";
@@ -91,6 +93,17 @@ export interface RawCandidate {
   contentHash: string;
 }
 
+export interface LocalizedFields {
+  title?: string;
+  headline?: string;
+  summary?: string[];
+  devImpact?: string;
+  claim?: string;
+  impact?: string;
+  evidenceSummary?: string;
+  caveat?: string;
+}
+
 export interface UpdateItem {
   id: string;
   domain?: Domain;
@@ -112,6 +125,7 @@ export interface UpdateItem {
   publishedAt: string;
   collectedAt: string;
   evaluatedBy: EvaluatorMode;
+  translations?: Partial<Record<Exclude<Locale, "en">, LocalizedFields>>;
 }
 
 export interface SourceSnapshot {

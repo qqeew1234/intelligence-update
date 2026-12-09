@@ -140,6 +140,16 @@ test("searchIndex reuses prebuilt haystacks and falls back for missing ids", () 
   );
 });
 
+test("search matches Korean translations as well as English", () => {
+  const item = makeItem({
+    id: "ko-1",
+    title: "English only title",
+    translations: { ko: { headline: "한국어 헤드라인", summary: ["한국어 요약 본문"] } },
+  });
+  assert.deepEqual(filterUpdates([item], { query: "한국어" }).map((i) => i.id), ["ko-1"]);
+  assert.deepEqual(filterUpdates([item], { query: "english" }).map((i) => i.id), ["ko-1"]);
+});
+
 test("filter guards accept only known values", () => {
   assert.equal(isCredibilityFilter("medium_plus"), true);
   assert.equal(isCredibilityFilter("bogus"), false);

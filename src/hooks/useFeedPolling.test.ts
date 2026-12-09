@@ -29,6 +29,35 @@ describe("parseUpdatesResponse", () => {
     assert.equal(parsed?.buildId, "b1");
   });
 
+  test("keeps usable ko translations and drops unusable ones", () => {
+    const parsed = parseUpdatesResponse({
+      updates: [
+        {
+          id: "a",
+          vendor: "OpenAI",
+          track: "official",
+          audiences: [],
+          summary: [],
+          translations: {
+            ko: { headline: "한국어", title: "  ", summary: ["요약", ""], claim: 42 },
+          },
+        },
+        {
+          id: "b",
+          vendor: "OpenAI",
+          track: "official",
+          audiences: [],
+          summary: [],
+          translations: { ko: { headline: "   " } },
+        },
+      ],
+    });
+    assert.equal(parsed?.updates?.[0].translations?.ko?.headline, "한국어");
+    assert.deepEqual(parsed?.updates?.[0].translations?.ko?.summary, ["요약"]);
+    assert.equal(parsed?.updates?.[0].translations?.ko?.title, undefined);
+    assert.equal(parsed?.updates?.[1].translations, undefined);
+  });
+
   test("ignores malformed optional fields", () => {
     const parsed = parseUpdatesResponse({
       lastSyncedAt: 42,

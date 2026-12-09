@@ -73,6 +73,7 @@ export function isImportanceFilter(value: string): value is ImportanceFilter {
  * API and the client return identical results for the same query.
  */
 export function buildSearchHaystack(item: UpdateItem): string {
+  const ko = item.translations?.ko;
   return [
     item.title,
     item.headline,
@@ -84,6 +85,14 @@ export function buildSearchHaystack(item: UpdateItem): string {
     item.rumor?.impact ?? "",
     item.rumor?.evidenceSummary ?? "",
     item.rumor?.caveat ?? "",
+    ko?.title ?? "",
+    ko?.headline ?? "",
+    ...(ko?.summary ?? []),
+    ko?.devImpact ?? "",
+    ko?.claim ?? "",
+    ko?.impact ?? "",
+    ko?.evidenceSummary ?? "",
+    ko?.caveat ?? "",
     ...(item.corroboratingSources?.map((s) => `${s.sourceName} ${s.title}`) ?? []),
   ]
     .join(" ")
