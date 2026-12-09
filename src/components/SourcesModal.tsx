@@ -84,7 +84,7 @@ export function SourcesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm dark:bg-black/70 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-overlay p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -140,9 +140,9 @@ export function SourcesModal({
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 block truncate text-[11px] text-ink-subtle transition-colors hover:text-tone-info-fg"
+                        className="mt-1 flex min-h-10 items-center text-[11px] text-ink-subtle transition-colors hover:text-tone-info-fg sm:min-h-8"
                       >
-                        {src.url}
+                        <span className="truncate">{src.url}</span>
                       </a>
                       {report?.error ? (
                         <p className="mt-1 text-[11px] text-danger">{report.error}</p>

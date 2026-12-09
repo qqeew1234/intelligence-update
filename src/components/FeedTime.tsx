@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -21,31 +28,25 @@ export function formatUtcAbsolute(iso: string): string {
  * Start with a deterministic UTC label for SSR, then switch to the visitor's locale after hydration.
  */
 export function useLocalizedAbsoluteTime(iso: string | null | undefined): string | null {
-  const [label, setLabel] = useState<string | null>(() => (iso ? formatUtcAbsolute(iso) : null));
-
+  const [localized, setLocalized] = useState(false);
   useEffect(() => {
-    if (!iso) {
-      setLabel(null);
-      return;
-    }
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) {
-      setLabel("Unknown time");
-      return;
-    }
-    setLabel(
-      date.toLocaleString("en-US", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZoneName: "short",
-      })
-    );
-  }, [iso]);
+    setLocalized(true);
+  }, []);
 
-  return label;
+  return useMemo(() => {
+    if (!iso) return null;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "Unknown time";
+    if (!localized) return formatUtcAbsolute(iso);
+    return date.toLocaleString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+  }, [iso, localized]);
 }
 
 export function formatRelativeTime(iso: string | null, nowMs: number): string {
@@ -69,11 +70,24 @@ export function formatRelativeTime(iso: string | null, nowMs: number): string {
 
 const RELATIVE_TICK_MS = 30 * 1000;
 
+const RelativeTimeContext = createContext<number | null>(null);
+
 /**
- * Self-ticking relative timestamp. Each instance owns its 30s tick, so a
- * clock update re-renders only this label instead of the whole feed list.
- * Callers can wrap cards in React.memo and pass a stable `item` prop.
+ * Single shared 30s ticker for every RelativeTime on the page. Wrap the feed
+ * once instead of giving each card its own interval; tick updates bypass
+ * memoized cards and re-render only the time labels that consume the context.
  */
+export function RelativeTimeProvider({ children }: { children: ReactNode }) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), RELATIVE_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <RelativeTimeContext.Provider value={nowMs}>{children}</RelativeTimeContext.Provider>
+  );
+}
+
 export function RelativeTime({
   iso,
   className,
@@ -81,11 +95,15 @@ export function RelativeTime({
   iso: string | null;
   className?: string;
 }) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const sharedNow = useContext(RelativeTimeContext);
+  const [ownNowMs, setOwnNowMs] = useState<number>(() => Date.now());
+  const hasProvider = sharedNow !== null;
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), RELATIVE_TICK_MS);
+    if (hasProvider) return undefined;
+    const timer = window.setInterval(() => setOwnNowMs(Date.now()), RELATIVE_TICK_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [hasProvider]);
+  const nowMs = sharedNow ?? ownNowMs;
   const absolute = useLocalizedAbsoluteTime(iso);
   if (!iso) return <span className={className}>Never synced</span>;
   return (
@@ -96,26 +114,6 @@ export function RelativeTime({
       className={className}
     >
       {formatRelativeTime(iso, nowMs)}
-    </time>
-  );
-}
-
-interface FeedTimeProps {
-  iso: string;
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function FeedTime({ iso, children, className }: FeedTimeProps) {
-  const absolute = useLocalizedAbsoluteTime(iso);
-  return (
-    <time
-      dateTime={iso}
-      title={absolute ?? undefined}
-      suppressHydrationWarning
-      className={className}
-    >
-      {children}
     </time>
   );
 }

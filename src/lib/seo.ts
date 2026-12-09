@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getSourcesByDomain } from "./sources";
 import { isPrereleaseItem } from "./prerelease";
 import {
@@ -99,6 +100,45 @@ export function buildCollectionJsonLd(params: {
   }
 
   return collection;
+}
+
+export function buildFeedMetadata(params: {
+  title: string;
+  description: string;
+  path: string;
+}): Metadata {
+  return {
+    title: params.title,
+    description: params.description,
+    alternates: { canonical: params.path },
+    openGraph: {
+      type: "website",
+      url: params.path,
+      title: params.title,
+      description: params.description,
+      images: [{ url: OG_IMAGE_PATH, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: params.title,
+      description: params.description,
+      images: [OG_IMAGE_PATH],
+    },
+  };
+}
+
+export function buildVendorMetadata(hub: VendorHubInfo | null): Metadata {
+  if (!hub) {
+    return {
+      title: "Not Found · Pulse",
+      robots: { index: false, follow: false },
+    };
+  }
+  return buildFeedMetadata({
+    title: `${hub.vendor} Updates · Pulse`,
+    description: hub.description,
+    path: hub.path,
+  });
 }
 
 export function serializeJsonLd(data: unknown): string {

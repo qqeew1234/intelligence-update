@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { parseUpdatesResponse } from "./useFeedPolling";
+
+describe("parseUpdatesResponse", () => {
+  test("rejects non-object payloads", () => {
+    assert.equal(parseUpdatesResponse(null), null);
+    assert.equal(parseUpdatesResponse("nope"), null);
+    assert.equal(parseUpdatesResponse([1, 2]), null);
+  });
+
+  test("coerces item audiences/summary and drops unusable items", () => {
+    const parsed = parseUpdatesResponse({
+      updates: [
+        { id: "a", vendor: "OpenAI", track: "official", audiences: ["developer", 3], summary: ["one", 2] },
+        { id: "b", vendor: "OpenAI", track: "bogus" },
+        "junk",
+      ],
+      syncLogs: [{ sourceId: "s1" }, { nope: true }],
+      lastSyncedAt: "2026-01-01T00:00:00Z",
+      evaluator: { mode: "openrouter", model: "x/y" },
+      buildId: "b1",
+    });
+    assert.equal(parsed?.updates?.length, 1);
+    assert.deepEqual(parsed?.updates?.[0].audiences, ["developer"]);
+    assert.deepEqual(parsed?.updates?.[0].summary, ["one"]);
+    assert.equal(parsed?.syncLogs?.length, 1);
+    assert.equal(parsed?.evaluator?.model, "x/y");
+    assert.equal(parsed?.buildId, "b1");
+  });
+
+  test("ignores malformed optional fields", () => {
+    const parsed = parseUpdatesResponse({
+      lastSyncedAt: 42,
+      evaluator: { mode: "bogus", model: 7 },
+      buildId: 9,
+    });
+    assert.equal(parsed?.lastSyncedAt, undefined);
+    assert.equal(parsed?.evaluator, undefined);
+    assert.equal(parsed?.buildId, undefined);
+  });
+});

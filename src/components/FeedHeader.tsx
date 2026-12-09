@@ -4,7 +4,9 @@ import Link from "next/link";
 import { Cpu, Monitor, Moon, Radio, Sparkles, Sun } from "lucide-react";
 import { RelativeTime } from "./FeedTime";
 import { Button, cn, segmentClass } from "./ui";
+import { getDomainRoutePrefix } from "@/lib/vendors";
 import type { Domain } from "@/lib/types";
+import type { PollStatus } from "@/hooks/useFeedPolling";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -17,6 +19,7 @@ interface FeedHeaderProps {
   onOpenSources: () => void;
   onSelectTheme: (next: ThemePreference) => void;
   lastSyncedAt: string | null;
+  pollStatus?: PollStatus;
   visibleCount: number;
   filteredCount: number;
   activeTotal: number;
@@ -37,12 +40,13 @@ export function FeedHeader({
   onOpenSources,
   onSelectTheme,
   lastSyncedAt,
+  pollStatus = "fresh",
   visibleCount,
   filteredCount,
   activeTotal,
 }: FeedHeaderProps) {
   return (
-    <header className="mx-auto max-w-[960px] px-4 pb-3 pt-4 sm:pt-6">
+    <header className="mx-auto max-w-feed px-4 pb-3 pt-4 sm:pt-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <img
@@ -54,7 +58,7 @@ export function FeedHeader({
           />
           {initialVendor ? (
             <Link
-              href={domain === "hardware" ? "/compute" : "/ai"}
+              href={getDomainRoutePrefix(domain)}
               translate="no"
               className="text-xl font-bold tracking-tight text-ink sm:text-2xl"
             >
@@ -138,11 +142,27 @@ export function FeedHeader({
             />
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-sm bg-success" />
-            <span>Auto-sync 30m · Auto-refresh 5m</span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "h-1.5 w-1.5 rounded-sm",
+                pollStatus === "error"
+                  ? "bg-danger"
+                  : pollStatus === "refreshing"
+                    ? "bg-tone-caution-fg"
+                    : "bg-success"
+              )}
+            />
+            <span>
+              {pollStatus === "error"
+                ? "Refresh failed · showing last loaded updates"
+                : pollStatus === "refreshing"
+                  ? "Refreshing…"
+                  : "Auto-sync 30m · Auto-refresh 5m"}
+            </span>
           </span>
         </div>
-        <span aria-live="polite" aria-atomic="true">
+        <span>
           Showing{" "}
           <strong translate="no" className="font-semibold text-ink">
             {visibleCount}

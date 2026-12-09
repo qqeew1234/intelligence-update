@@ -96,10 +96,16 @@ function Headline({ item }: { item: UpdateItem }) {
 
 function Bullets({ lines, tone }: { lines: string[]; tone: "accent" | "signal" }) {
   if (lines.length === 0) return null;
+  const seen = new Map<string, number>();
+  const keyFor = (line: string) => {
+    const count = seen.get(line) ?? 0;
+    seen.set(line, count + 1);
+    return count === 0 ? line : `${line}#${count}`;
+  };
   return (
     <ul className={BULLET_CLASS}>
-      {lines.map((line, idx) => (
-        <li key={idx} className="flex items-start gap-2">
+      {lines.map((line) => (
+        <li key={keyFor(line)} className="flex items-start gap-2">
           <span
             aria-hidden="true"
             className={cn(
@@ -193,9 +199,13 @@ export const RumorCard = memo(function RumorCard({
       <div className={FOOTER_CLASS}>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone="neutral">{CATEGORY_LABELS[item.category]}</Badge>
-          <Badge tone={rumor.evaluatedBy !== "rule" ? "positive" : "neutral"}>
-            <Sparkles aria-hidden="true" className="h-3 w-3" />
-            <span translate="no">
+          <Badge
+            tone={rumor.evaluatedBy !== "rule" ? "positive" : "neutral"}
+            wrap
+            className="min-w-0"
+          >
+            <Sparkles aria-hidden="true" className="h-3 w-3 shrink-0" />
+            <span translate="no" className="min-w-0 break-all">
               {rumor.evaluatedBy === "openrouter"
                 ? `Evaluated by OpenRouter (${rumor.model ?? evaluatorModel})`
                 : rumor.evaluatedBy === "gemini"
@@ -207,9 +217,9 @@ export const RumorCard = memo(function RumorCard({
 
         <div className="flex flex-wrap items-center gap-1.5">
           {corroborations.length > 1 ? (
-            corroborations.map((src, idx) => (
+            corroborations.map((src) => (
               <a
-                key={`${src.sourceId}-${idx}`}
+                key={`${src.sourceId}:${src.url}`}
                 href={src.url}
                 target="_blank"
                 rel="noopener noreferrer"

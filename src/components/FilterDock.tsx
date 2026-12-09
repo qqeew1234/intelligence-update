@@ -10,6 +10,8 @@ import {
   Terminal,
   User,
 } from "lucide-react";
+import type { CredibilityFilter } from "@/lib/filter";
+import { isRumorType, type FeedFilterState } from "@/lib/feedFilterParams";
 import type { Audience, Domain, RumorType, Track } from "@/lib/types";
 import {
   Button,
@@ -20,36 +22,29 @@ import {
   toneClass,
 } from "./ui";
 
-type CredibilityFilterValue = "all" | "high" | "medium_plus" | "unverified_low";
+export interface FilterDockActions {
+  setActiveTrack: Dispatch<SetStateAction<Track>>;
+  setSearchQuery: Dispatch<SetStateAction<string>>;
+  setAudienceFilter: Dispatch<SetStateAction<"all" | Audience>>;
+  setMajorOnly: Dispatch<SetStateAction<boolean>>;
+  setSubscribedOnly: Dispatch<SetStateAction<boolean>>;
+  toggleIncludePrereleases: () => void;
+  setCredibilityFilter: Dispatch<SetStateAction<CredibilityFilter>>;
+  setRumorTypeFilter: Dispatch<SetStateAction<"all" | RumorType>>;
+  setSelectedVendor: (vendor: string) => void;
+  togglePinVendor: (vendor: string) => void;
+}
 
 interface FilterDockProps {
   domain: Domain;
-  activeTrack: Track;
-  setActiveTrack: Dispatch<SetStateAction<Track>>;
+  filters: FeedFilterState;
+  actions: FilterDockActions;
   handleTrackTabKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   officialCount: number;
   rumorCount: number;
-  searchQuery: string;
-  setSearchQuery: Dispatch<SetStateAction<string>>;
-  audienceFilter: "all" | Audience;
-  setAudienceFilter: Dispatch<SetStateAction<"all" | Audience>>;
-  majorOnly: boolean;
-  setMajorOnly: Dispatch<SetStateAction<boolean>>;
-  subscribedOnly: boolean;
-  setSubscribedOnly: Dispatch<SetStateAction<boolean>>;
   pinnedVendors: string[];
-  includePrereleases: boolean;
-  toggleIncludePrereleases: () => void;
-  prereleaseCount: number;
   hiddenPrereleaseCount: number;
-  credibilityFilter: CredibilityFilterValue;
-  setCredibilityFilter: Dispatch<SetStateAction<CredibilityFilterValue>>;
-  rumorTypeFilter: "all" | RumorType;
-  setRumorTypeFilter: Dispatch<SetStateAction<"all" | RumorType>>;
-  selectedVendor: string;
-  setSelectedVendor: (vendor: string) => void;
   activeVendors: string[];
-  togglePinVendor: (vendor: string) => void;
 }
 
 const FILTER_BUTTON =
@@ -57,35 +52,40 @@ const FILTER_BUTTON =
 const INACTIVE_FILTER =
   "bg-surface-subtle text-ink-muted ring-1 ring-line hover:bg-line/40 hover:text-ink";
 
-export function FilterDock(props: FilterDockProps) {
+export function FilterDock({
+  domain,
+  filters,
+  actions,
+  handleTrackTabKeyDown,
+  officialCount,
+  rumorCount,
+  pinnedVendors,
+  hiddenPrereleaseCount,
+  activeVendors,
+}: FilterDockProps) {
   const {
-    domain,
-    activeTrack,
-    setActiveTrack,
-    handleTrackTabKeyDown,
-    officialCount,
-    rumorCount,
-    searchQuery,
-    setSearchQuery,
-    audienceFilter,
-    setAudienceFilter,
+    track: activeTrack,
+    query: searchQuery,
+    vendor: selectedVendor,
+    audience: audienceFilter,
     majorOnly,
-    setMajorOnly,
     subscribedOnly,
-    setSubscribedOnly,
-    pinnedVendors,
     includePrereleases,
+    credibility: credibilityFilter,
+    rumorType: rumorTypeFilter,
+  } = filters;
+  const {
+    setActiveTrack,
+    setSearchQuery,
+    setAudienceFilter,
+    setMajorOnly,
+    setSubscribedOnly,
     toggleIncludePrereleases,
-    hiddenPrereleaseCount,
-    credibilityFilter,
     setCredibilityFilter,
-    rumorTypeFilter,
     setRumorTypeFilter,
-    selectedVendor,
     setSelectedVendor,
-    activeVendors,
     togglePinVendor,
-  } = props;
+  } = actions;
 
   const tone: "accent" | "signal" =
     activeTrack === "official" ? "accent" : "signal";
@@ -95,7 +95,7 @@ export function FilterDock(props: FilterDockProps) {
     <>
       <section className="sticky top-0 z-30">
         <div className="command-bar">
-          <div className="mx-auto flex max-w-[960px] items-center gap-2 px-4 py-2">
+          <div className="mx-auto flex max-w-feed items-center gap-2 px-4 py-2">
             <div
               className="flex shrink-0 items-center gap-1.5"
               role="tablist"
@@ -180,7 +180,7 @@ export function FilterDock(props: FilterDockProps) {
         </div>
       </section>
 
-      <section className="mx-auto mt-3 max-w-[960px] px-4">
+      <section className="mx-auto mt-3 max-w-feed px-4">
         <Surface variant="dock" className="rounded-lg p-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {activeTrack === "official" ? (
@@ -288,9 +288,12 @@ export function FilterDock(props: FilterDockProps) {
 
                 <select
                   value={rumorTypeFilter}
-                  onChange={(e) =>
-                    setRumorTypeFilter(e.target.value as "all" | RumorType)
-                  }
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "all" || isRumorType(value)) {
+                      setRumorTypeFilter(value);
+                    }
+                  }}
                   aria-label="Filter by signal type"
                   className="inset-panel h-10 rounded-md px-2.5 text-xs font-medium text-ink sm:h-8"
                 >
@@ -348,7 +351,7 @@ export function FilterDock(props: FilterDockProps) {
                       title={isPinned ? `Unpin ${vendor}` : `Pin ${vendor}`}
                       aria-label={`Toggle ${vendor} subscription`}
                       aria-pressed={isPinned}
-                      className="inline-flex h-full min-h-10 items-center pr-2.5 pl-1 opacity-80 transition-opacity hover:opacity-100 sm:min-h-8"
+                      className="inline-flex h-full min-h-10 items-center px-2.5 opacity-80 transition-opacity hover:opacity-100 sm:min-h-8"
                     >
                       <Star
                         aria-hidden="true"

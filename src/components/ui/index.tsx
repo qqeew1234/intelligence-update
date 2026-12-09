@@ -41,14 +41,16 @@ export function toneClass(tone: Tone): string {
 
 export function Badge({
   tone = "neutral",
+  wrap = false,
   className,
   children,
   ...props
-}: HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {
+}: HTMLAttributes<HTMLSpanElement> & { tone?: Tone; wrap?: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[11px] font-semibold leading-4",
+        "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-semibold leading-4",
+        !wrap && "whitespace-nowrap",
         TONE_CLASS[tone],
         className
       )}
@@ -184,6 +186,7 @@ export function SearchField({
       <input
         className="inset-panel h-11 w-full rounded-md pl-9 pr-11 text-xs text-ink placeholder:text-ink-subtle sm:h-9"
         {...props}
+        value={value}
       />
       {onClear && value ? (
         <IconButton
