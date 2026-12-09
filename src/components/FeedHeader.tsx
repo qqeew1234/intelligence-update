@@ -85,7 +85,7 @@ export function FeedHeader({
             className="flex shrink-0 items-center gap-2.5"
           >
             <img
-              src="/pulse.svg?v=6"
+              src="/pulse.svg?v=7"
               alt=""
               width={32}
               height={32}

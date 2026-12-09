@@ -1,13 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
     <linearGradient id="pulseGradient" x1="43" y1="250" x2="469" y2="250" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0A347A" />
-      <stop offset="30%" stop-color="#1466C4" />
-      <stop offset="45%" stop-color="#1684EE" />
-      <stop offset="56%" stop-color="#D97A2B" />
-      <stop offset="65%" stop-color="#F17619" />
-      <stop offset="82%" stop-color="#F49D2A" />
-      <stop offset="100%" stop-color="#F7CD52" />
+      <stop offset="0%" stop-color="#6159D5" />
+      <stop offset="40%" stop-color="#7A73E8" />
+      <stop offset="100%" stop-color="#948EF7" />
     </linearGradient>
   </defs>
 
@@ -16,21 +12,21 @@
 
 
 
-  <path d="M 226 69 Q 226 85 242 85 Q 226 85 226 101 Q 226 85 210 85 Q 226 85 226 69 Z" fill="#F4BC41" />
+  <path d="M 226 69 Q 226 85 242 85 Q 226 85 226 101 Q 226 85 210 85 Q 226 85 226 69 Z" fill="#948EF7" />
 
-  <path d="M 124 114 Q 124 124 134 124 Q 124 124 124 134 Q 124 124 114 124 Q 124 124 124 114 Z" fill="#EAA537" />
+  <path d="M 124 114 Q 124 124 134 124 Q 124 124 114 124 Q 124 124 124 114 Z" fill="#7A73E8" />
 
-  <path d="M 158 308 Q 158 328 178 328 Q 158 328 158 348 Q 158 328 138 328 Q 158 328 158 308 Z" fill="#F3C043" />
+  <path d="M 158 308 Q 158 328 178 328 Q 158 328 158 348 Q 158 328 138 328 Q 158 328 158 308 Z" fill="#AFAAFE" />
 
-  <path d="M 403 129 Q 403 151 425 151 Q 403 151 403 173 Q 403 151 381 151 Q 403 151 403 129 Z" fill="#D67623" />
+  <path d="M 403 129 Q 403 151 425 151 Q 403 151 403 173 Q 403 151 381 151 Q 403 151 403 129 Z" fill="#6159D5" />
 
 
-  <circle cx="112" cy="190" r="5" fill="#E59830" />
-  <circle cx="120" cy="298" r="5" fill="#DC8C2B" />
-  <circle cx="168" cy="415" r="5.5" fill="#C97622" />
-  <circle cx="286" cy="430" r="5" fill="#DC8524" />
-  <circle cx="301" cy="304" r="5.5" fill="#E78B25" />
-  <circle cx="397" cy="364" r="7.5" fill="#F2BE41" />
-  <circle cx="376" cy="185" r="5" fill="#E5952E" />
-  <circle cx="434" cy="197" r="5" fill="#F0AA35" />
+  <circle cx="112" cy="190" r="5" fill="#7A73E8" />
+  <circle cx="120" cy="298" r="5" fill="#948EF7" />
+  <circle cx="168" cy="415" r="5.5" fill="#6159D5" />
+  <circle cx="286" cy="430" r="5" fill="#7A73E8" />
+  <circle cx="301" cy="304" r="5.5" fill="#948EF7" />
+  <circle cx="397" cy="364" r="7.5" fill="#AFAAFE" />
+  <circle cx="376" cy="185" r="5" fill="#7A73E8" />
+  <circle cx="434" cy="197" r="5" fill="#6159D5" />
 </svg>

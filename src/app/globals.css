@@ -8,79 +8,103 @@
  */
 
 /* Primitive layer ------------------------------------------------------- */
+/*
+ * Indigo Dusk brand ramp (saturated) + low-chroma indigo-tinted neutrals.
+ * Body text, dark surfaces and dark borders use the tinted neutrals so the
+ * saturated 800/900 steps never carry long-form text; accent and info tones
+ * keep the saturated ramp, which also separates them from --text-subtle
+ * (same hue family, far lower chroma).
+ */
 :root {
-  --p-blue-50: #eff6ff;
-  --p-blue-100: #dbeafe;
-  --p-blue-500: #3b82f6;
-  --p-blue-600: #2563eb;
-  --p-blue-700: #1d4ed8;
+  --indigo-dusk-50: #f5f5ff;
+  --indigo-dusk-100: #e9e8ff;
+  --indigo-dusk-200: #d9d8ff;
+  --indigo-dusk-300: #c7c5ff;
+  --indigo-dusk-400: #afaafe;
+  --indigo-dusk-500: #948ef7;
+  --indigo-dusk-600: #7a73e8;
+  --indigo-dusk-700: #6159d5;
+  --indigo-dusk-800: #4944b8;
+  --indigo-dusk-900: #342f97;
   --p-amber-50: #fffbeb;
   --p-amber-100: #fef3c7;
   --p-amber-500: #f59e0b;
   --p-amber-600: #d97706;
   --p-amber-700: #b45309;
-  --p-slate-200: #e2e8f0;
-  --p-slate-300: #cbd5e1;
-  --p-slate-400: #94a3b8;
-  --p-slate-600: #475569;
-  --p-slate-700: #334155;
-  --p-slate-800: #1e293b;
-  --p-slate-900: #0f172a;
+
+  /* Tinted neutrals · light-side text/borders */
+  --p-tint-text: #232338;
+  --p-tint-muted: #4b4b66;
+  --p-tint-subtle: #65657f;
+  --p-tint-line: #d8d8e7;
+  --p-tint-line-strong: #bfbfd2;
+
+  /* Tinted neutrals · dark surfaces/text/borders */
+  --p-tint-dark-canvas: #131322;
+  --p-tint-dark-surface: #1b1b2e;
+  --p-tint-dark-surface-subtle: #232338;
+  --p-tint-dark-line: #33334d;
+  --p-tint-dark-line-strong: #4c4c68;
+  --p-tint-dark-text: #ededf4;
+  --p-tint-dark-muted: #bcbccb;
+  --p-tint-dark-text-subtle: #a2a2b5;
 }
 
 /* Semantic layer · light ------------------------------------------------ */
 :root {
   color-scheme: light;
 
-  --canvas: #f8fafc;
+  --canvas: var(--indigo-dusk-50);
   --surface: #ffffff;
-  --surface-subtle: #f1f5f9;
-  --surface-inset: rgba(15, 23, 42, 0.035);
-  --border: var(--p-slate-200);
-  --border-strong: var(--p-slate-300);
-  --text: var(--p-slate-900);
-  --text-muted: var(--p-slate-600);
-  --text-subtle: #64748b;
+  --surface-subtle: var(--indigo-dusk-100);
+  --surface-inset: rgba(35, 35, 56, 0.04);
+  --border: var(--p-tint-line);
+  --border-strong: var(--p-tint-line-strong);
+  --text: var(--p-tint-text);
+  --text-muted: var(--p-tint-muted);
+  --text-subtle: var(--p-tint-subtle);
 
-  --accent: var(--p-blue-600);
-  --accent-strong: var(--p-blue-700);
+  --accent: var(--indigo-dusk-700);
+  --accent-strong: var(--indigo-dusk-800);
   --on-accent: #ffffff;
   --signal: var(--p-amber-700);
   --on-signal: #ffffff;
   --success: #047857;
   --danger: #dc2626;
-  --focus: var(--p-blue-600);
+  --focus: var(--indigo-dusk-700);
 
-  --tone-info-fg: #1d4ed8;
-  --tone-info-bg: rgba(37, 99, 235, 0.09);
-  --tone-info-ring: rgba(37, 99, 235, 0.18);
-  --tone-caution-fg: #b45309;
-  --tone-caution-bg: rgba(180, 83, 9, 0.09);
-  --tone-caution-ring: rgba(180, 83, 9, 0.2);
+  --tone-info-fg: var(--indigo-dusk-700);
+  --tone-info-bg: rgba(97, 89, 213, 0.09);
+  --tone-info-ring: rgba(97, 89, 213, 0.2);
+  --tone-caution-fg: #92400e;
+  --tone-caution-bg: rgba(146, 64, 14, 0.09);
+  --tone-caution-ring: rgba(146, 64, 14, 0.2);
   --tone-positive-fg: #047857;
   --tone-positive-bg: rgba(4, 120, 87, 0.09);
   --tone-positive-ring: rgba(4, 120, 87, 0.18);
-  --tone-negative-fg: #dc2626;
-  --tone-negative-bg: rgba(220, 38, 38, 0.09);
-  --tone-negative-ring: rgba(220, 38, 38, 0.18);
-  --tone-neutral-fg: #475569;
-  --tone-neutral-bg: rgba(15, 23, 42, 0.05);
-  --tone-neutral-ring: rgba(15, 23, 42, 0.08);
-  --tone-violet-fg: #6d28d9;
-  --tone-violet-bg: rgba(109, 40, 217, 0.09);
-  --tone-violet-ring: rgba(109, 40, 217, 0.18);
-  --tone-indigo-fg: #4338ca;
-  --tone-indigo-bg: rgba(67, 56, 202, 0.09);
-  --tone-indigo-ring: rgba(67, 56, 202, 0.18);
+  --tone-negative-fg: #b91c1c;
+  --tone-negative-bg: rgba(185, 28, 28, 0.09);
+  --tone-negative-ring: rgba(185, 28, 28, 0.18);
+  --tone-neutral-fg: var(--p-tint-muted);
+  --tone-neutral-bg: rgba(35, 35, 56, 0.06);
+  --tone-neutral-ring: rgba(35, 35, 56, 0.14);
+  /* Violet shifted toward purple; indigo (blue-leaning) relies on a heavy
+     ring and near-clear fill so it never reads as the info/accent tone. */
+  --tone-violet-fg: #7c2bd6;
+  --tone-violet-bg: rgba(124, 43, 214, 0.09);
+  --tone-violet-ring: rgba(124, 43, 214, 0.22);
+  --tone-indigo-fg: #3f3dbf;
+  --tone-indigo-bg: rgba(63, 61, 191, 0.05);
+  --tone-indigo-ring: rgba(63, 61, 191, 0.4);
   --tone-sky-fg: #0369a1;
   --tone-sky-bg: rgba(3, 105, 161, 0.09);
   --tone-sky-ring: rgba(3, 105, 161, 0.18);
 
-  --overlay: rgba(15, 23, 42, 0.5);
+  --overlay: rgba(35, 35, 56, 0.5);
 
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-raised: 0 12px 28px -16px rgba(15, 23, 42, 0.28);
-  --shadow-modal: 0 24px 48px -16px rgba(15, 23, 42, 0.3);
+  --shadow-card: 0 1px 2px rgba(35, 35, 56, 0.06);
+  --shadow-raised: 0 12px 28px -16px rgba(35, 35, 56, 0.26);
+  --shadow-modal: 0 24px 48px -16px rgba(35, 35, 56, 0.3);
 
   --app-font: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --stroke-top: 4.5rem;
@@ -90,28 +114,28 @@
 :root.dark {
   color-scheme: dark;
 
-  --canvas: #0b1120;
-  --surface: #111827;
-  --surface-subtle: #1e293b;
-  --surface-inset: rgba(255, 255, 255, 0.045);
-  --border: var(--p-slate-700);
-  --border-strong: #475569;
-  --text: #e2e8f0;
-  --text-muted: var(--p-slate-400);
-  --text-subtle: #8494ab;
+  --canvas: var(--p-tint-dark-canvas);
+  --surface: var(--p-tint-dark-surface);
+  --surface-subtle: var(--p-tint-dark-surface-subtle);
+  --surface-inset: rgba(199, 197, 255, 0.05);
+  --border: var(--p-tint-dark-line);
+  --border-strong: var(--p-tint-dark-line-strong);
+  --text: var(--p-tint-dark-text);
+  --text-muted: var(--p-tint-dark-muted);
+  --text-subtle: var(--p-tint-dark-text-subtle);
 
-  --accent: #60a5fa;
-  --accent-strong: #93c5fd;
-  --on-accent: #0b1120;
+  --accent: var(--indigo-dusk-400);
+  --accent-strong: var(--indigo-dusk-300);
+  --on-accent: var(--p-tint-dark-surface);
   --signal: #fbbf24;
   --on-signal: #1c1405;
   --success: #34d399;
   --danger: #f87171;
-  --focus: #93c5fd;
+  --focus: var(--indigo-dusk-300);
 
-  --tone-info-fg: #93c5fd;
-  --tone-info-bg: rgba(96, 165, 250, 0.14);
-  --tone-info-ring: rgba(96, 165, 250, 0.28);
+  --tone-info-fg: var(--indigo-dusk-300);
+  --tone-info-bg: rgba(199, 197, 255, 0.14);
+  --tone-info-ring: rgba(199, 197, 255, 0.3);
   --tone-caution-fg: #fcd34d;
   --tone-caution-bg: rgba(251, 191, 36, 0.14);
   --tone-caution-ring: rgba(251, 191, 36, 0.28);
@@ -121,20 +145,20 @@
   --tone-negative-fg: #fca5a5;
   --tone-negative-bg: rgba(248, 113, 113, 0.14);
   --tone-negative-ring: rgba(248, 113, 113, 0.28);
-  --tone-neutral-fg: #cbd5e1;
+  --tone-neutral-fg: var(--p-tint-dark-muted);
   --tone-neutral-bg: rgba(255, 255, 255, 0.06);
-  --tone-neutral-ring: rgba(255, 255, 255, 0.1);
-  --tone-violet-fg: #c4b5fd;
-  --tone-violet-bg: rgba(167, 139, 250, 0.14);
-  --tone-violet-ring: rgba(167, 139, 250, 0.28);
-  --tone-indigo-fg: #a5b4fc;
-  --tone-indigo-bg: rgba(129, 140, 248, 0.14);
-  --tone-indigo-ring: rgba(129, 140, 248, 0.28);
+  --tone-neutral-ring: rgba(255, 255, 255, 0.12);
+  --tone-violet-fg: #d0a2ff;
+  --tone-violet-bg: rgba(208, 162, 255, 0.13);
+  --tone-violet-ring: rgba(208, 162, 255, 0.32);
+  --tone-indigo-fg: #a8b4ff;
+  --tone-indigo-bg: rgba(168, 180, 255, 0.06);
+  --tone-indigo-ring: rgba(168, 180, 255, 0.45);
   --tone-sky-fg: #7dd3fc;
   --tone-sky-bg: rgba(56, 189, 248, 0.14);
   --tone-sky-ring: rgba(56, 189, 248, 0.28);
 
-  --overlay: rgba(0, 0, 0, 0.7);
+  --overlay: rgba(5, 5, 14, 0.72);
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-raised: 0 12px 28px -16px rgba(0, 0, 0, 0.7);
