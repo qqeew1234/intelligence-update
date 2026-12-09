@@ -79,29 +79,28 @@ export function FeedHeader({
     <header className="mx-auto max-w-feed px-4 pb-3 pt-4 sm:pt-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
-          <img
-            src="/pulse.svg?v=6"
-            alt="Pulse"
-            width={32}
-            height={32}
-            className="h-8 w-8 shrink-0"
-          />
-          {initialVendor ? (
-            <Link
-              href={`${prefix}${getDomainRoutePrefix(domain)}`}
-              translate="no"
-              className="text-xl font-bold tracking-tight text-ink sm:text-2xl"
-            >
-              Pulse
-            </Link>
-          ) : (
-            <h1
-              translate="no"
-              className="text-xl font-bold tracking-tight text-ink sm:text-2xl"
-            >
-              Pulse
-            </h1>
-          )}
+          <Link
+            href={`${prefix}${getDomainRoutePrefix(domain)}`}
+            translate="no"
+            className="flex shrink-0 items-center gap-2.5"
+          >
+            <img
+              src="/pulse.svg?v=6"
+              alt=""
+              width={32}
+              height={32}
+              className="h-8 w-8 shrink-0"
+            />
+            {initialVendor ? (
+              <span className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
+                Pulse
+              </span>
+            ) : (
+              <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
+                Pulse
+              </h1>
+            )}
+          </Link>
 
           <nav
             aria-label={dict.aria.feedDomain}
