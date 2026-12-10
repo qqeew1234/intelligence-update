@@ -26,21 +26,23 @@ function makeItem(id: string, overrides: Partial<UpdateItem> = {}): UpdateItem {
 
 function fakeCaller(
   handler: (inputJsons: string[]) => unknown[]
-): { caller: LlmBatchCaller; calls: string[][] } {
+): { caller: LlmBatchCaller; calls: string[][]; chains: Array<string[] | undefined> } {
   const calls: string[][] = [];
+  const chains: Array<string[] | undefined> = [];
   const caller: LlmBatchCaller = async (params) => {
     calls.push(params.inputJsons);
+    chains.push(params.modelChain);
     return {
       items: handler(params.inputJsons) as never[],
       modelUsed: "fake-model",
     };
   };
-  return { caller, calls };
+  return { caller, calls, chains };
 }
 
 describe("translateBatch", () => {
   test("maps a full Korean result onto the item id", async () => {
-    const { caller } = fakeCaller(() => [
+    const { caller, chains } = fakeCaller(() => [
       {
         id: "a",
         titleKo: "제목 a",
@@ -54,6 +56,8 @@ describe("translateBatch", () => {
       },
     ]);
     const result = await translateBatch([makeItem("a")], { callBatch: caller });
+    // Translation is pinned to the high-RPD Lite model to preserve premium quota.
+    assert.deepEqual(chains, [["gemini-3.5-flash-lite"]]);
     assert.equal(result.get("a")?.headline, "헤드라인 a");
     assert.deepEqual(result.get("a")?.summary, ["요약 a"]);
     assert.equal(result.get("a")?.claim, undefined);

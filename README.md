@@ -17,9 +17,9 @@
     - Leaks, insider reporting, deep technical analysis, and community signals (`TestingCatalog`, `The Decoder`, `TechCrunch AI`, `The Verge AI`, `MIT Tech Review AI`, `Ars Technica`, `SemiAnalysis`, `Interconnects`, `Simon Willison`, `Hacker News AI`, `Lobste.rs AI`, `HF Daily Papers`)
 - **Cross-Source Deduplication & Corroboration**:
   - **Stage 1 (Canonical URL Matching)**: Strips tracking parameters and normalizes URLs so links shared across multiple feeds merge into `corroboratingSources` rather than creating duplicate cards.
-  - **Stage 2 (OpenRouter Free Fallback Chain & Briefing Synthesis)**: Evaluates rumors in unified batches (up to 10 items/batch) via OpenRouter's zero-cost priority chain (`stealth/tinsel-alpha` → `nvidia/nemotron-3-ultra-550b-a55b:free` → `nvidia/nemotron-3.5-super-vl:free` → `openrouter/free`, locked to zero-cost endpoints via `provider.max_price = 0`), with SSE 3-tier split timeouts (45s TTFT / 60s idle / up to 240s total for ~60 tok/s output), cold-start warmup retry, per-run model cooldown, and 20 RPM sliding-window pacing. Clusters overlapping stories across outlets (`duplicateOfId`), upgrades corroborated signals to `Multiple Reports`, and synthesizes each item into a neutral headline, summary bullets, `Core Claim`, `Why It Matters`, `Evidence / Basis`, and `Caveat / Unconfirmed`. (Legacy `@google/genai` Gemini evaluation logic is preserved in `src/lib/summarizer.ts` in a disabled state.)
+  - **Stage 2 (Gemini Quota-Aware Fallback Chain & Briefing Synthesis)**: Evaluates rumors in unified batches (up to 10 items/batch) via Gemini's quota-aware chain (`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`). Free-tier RPD is 20/day for each premium model and 500/day for Lite, so proactive per-model daily budgets (18/18/18/450), per-model RPM pacing (5 RPM premium, 15 RPM Lite), and KV-persisted daily-quota exhaustion (reset at Pacific midnight) skip spent models before they error. A daily-quota 429 (`quota_exceeded`) falls through to the next model immediately; burst 429s (`rate_limit_exceeded` / `too_many_requests`) back off exponentially and retry the same model. Korean translation is pinned to `gemini-3.5-flash-lite` to preserve premium quota. Clusters overlapping stories across outlets (`duplicateOfId`), upgrades corroborated signals to `Multiple Reports`, and synthesizes each item into a neutral headline, summary bullets, `Core Claim`, `Why It Matters`, `Evidence / Basis`, and `Caveat / Unconfirmed`. (OpenRouter free routing in `src/lib/summarizer.ts` is retained only as a dormant fallback when no Gemini key is configured.)
 - **Live Auto-Sync & Auto-Polling**:
-  - Alternating Cloudflare Workers Cron Trigger (`*/30 * * * *`: `:00` for Official Updates, `:30` for Rumor Radar)
+  - Alternating Cloudflare Workers Cron Trigger (`*/15 * * * *`: `:00` AI Official, `:15` Hardware Official, `:30` AI Rumor Radar, `:45` Hardware Rumor Radar)
   - Client auto-polling every 5 minutes + on tab visibility return, with live relative timestamps
 
 ## Architecture (Cloudflare Workers + vinext)
@@ -35,7 +35,7 @@
 # 1. Install dependencies
 npm install
 
-# 2. (Optional) Enable OpenRouter free auto-router Rumor Radar synthesis locally
+# 2. (Optional) Enable Gemini Rumor Radar synthesis locally
 cp .env.example .env.local
 
 # 3. Start local dev server (vinext + workerd)
@@ -49,10 +49,10 @@ npm run build
 npm run deploy
 ```
 
-To enable OpenRouter free auto-router evaluation in production:
+To enable Gemini evaluation in production:
 
 ```bash
-npx wrangler secret put OPENROUTER_API_KEY
+npx wrangler secret put GEMINI_API_KEY
 ```
 
 To test a manual CLI sync locally (`data/store.json`):

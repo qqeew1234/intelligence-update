@@ -1,5 +1,11 @@
 import { GoogleGenAI } from "@google/genai";
 import { getEnvVar } from "./env";
+import {
+  getDefaultGeminiQuotaStore,
+  getNextPacificMidnightMs,
+  type GeminiQuotaState,
+  type GeminiQuotaStore,
+} from "./geminiQuota";
 import { compactWhitespace, sanitizeSummaryLines } from "./text";
 import { isPrereleaseVersion } from "./prerelease";
 import type {
@@ -27,14 +33,51 @@ export const DEFAULT_OPENROUTER_FALLBACK_MODELS = [
   OPENROUTER_AUTO_FREE_MODEL,
 ] as const;
 export const DEFAULT_OPENROUTER_RUMOR_MODEL = DEFAULT_OPENROUTER_FALLBACK_MODELS[0];
-export const DEFAULT_GEMINI_RUMOR_MODEL = "gemini-3.5-flash-lite";
 
 /**
- * Legacy Gemini rumor evaluation path is intentionally disabled (not deleted) in favor of
- * OpenRouter free-only routing (`DEFAULT_OPENROUTER_FALLBACK_MODELS`). Flip to `true` only
- * when intentionally re-enabling Gemini fallback.
+ * Gemini is the primary rumor-evaluation provider. Free-tier quotas from AI
+ * Studio (project `gemini-free-tier`):
+ * - gemini-4-hydrogen: 5 RPM / 250K TPM / 20 RPD
+ * - gemini-3.8-flash: 5 RPM / 250K TPM / 20 RPD
+ * - gemini-3.6-flash: 5 RPM / 250K TPM / 20 RPD
+ * - gemini-3.5-flash-lite: 15 RPM / 250K TPM / 500 RPD (final fallback)
+ * Daily budgets below keep a safety margin and are enforced proactively via
+ * the persisted quota store; a hard daily-quota 429 also marks the model
+ * exhausted until the Pacific-midnight reset.
  */
-export const GEMINI_RUMOR_EVAL_ENABLED = false;
+export const DEFAULT_GEMINI_FALLBACK_MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+] as const;
+export const GEMINI_FINAL_FALLBACK_MODEL = DEFAULT_GEMINI_FALLBACK_MODELS[3];
+export const DEFAULT_GEMINI_RUMOR_MODEL = DEFAULT_GEMINI_FALLBACK_MODELS[0];
+
+export interface GeminiModelLimits {
+  rpm: number;
+  rpd: number;
+  /** Proactive per-day attempt cap (safety margin under the hard RPD). */
+  dailyBudget: number;
+}
+
+export const GEMINI_MODEL_LIMITS: Readonly<Record<string, GeminiModelLimits>> = {
+  "gemini-4-hydrogen": { rpm: 5, rpd: 20, dailyBudget: 18 },
+  "gemini-3.8-flash": { rpm: 5, rpd: 20, dailyBudget: 18 },
+  "gemini-3.6-flash": { rpm: 5, rpd: 20, dailyBudget: 18 },
+  "gemini-3.5-flash-lite": { rpm: 15, rpd: 500, dailyBudget: 450 },
+  "gemini-3.1-flash-lite": { rpm: 15, rpd: 500, dailyBudget: 450 },
+  "gemini-3-flash-preview": { rpm: 5, rpd: 20, dailyBudget: 18 },
+  "gemini-2.5-flash-lite": { rpm: 10, rpd: 20, dailyBudget: 18 },
+};
+
+export function getGeminiModelLimits(model: string): GeminiModelLimits {
+  return GEMINI_MODEL_LIMITS[model] ?? { rpm: 5, rpd: 20, dailyBudget: 18 };
+}
+
+export const GEMINI_DISABLED_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+export const GEMINI_DAILY_QUOTA_BUFFER_MS = 60_000;
+export const GEMINI_MAX_BURST_ATTEMPTS = 3;
 
 export const RUMOR_BATCH_SIZE = 10;
 export const MAX_BATCH_INPUT_CHARS = 24_000;
@@ -116,6 +159,59 @@ export function resolveOpenRouterFallbackModels(
   }
 
   return [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
+}
+
+function normalizeGeminiModelId(raw: string): string | null {
+  const trimmed = raw.trim().replace(/^models\//, "");
+  return /^gemini-[a-z0-9][a-z0-9.-]*$/i.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Resolve the Gemini fallback chain from `GEMINI_RUMOR_MODELS` (comma
+ * separated), falling back to `GEMINI_RUMOR_MODEL` as a custom head model,
+ * then to `DEFAULT_GEMINI_FALLBACK_MODELS`. The Lite model is always ensured
+ * as the final fallback. A legacy `GEMINI_RUMOR_MODEL=gemini-3.5-flash-lite`
+ * (the old single-model default) is ignored so it cannot pin the chain to
+ * Lite-only.
+ */
+export function resolveGeminiFallbackModels(
+  rawModels?: string,
+  legacySingleModel?: string
+): string[] {
+  const rawList = rawModels?.trim();
+  if (rawList) {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (const part of rawList.split(",")) {
+      const normalized = normalizeGeminiModelId(part);
+      if (!normalized) {
+        if (part.trim()) {
+          console.warn(
+            `[gemini rumor eval] ignoring invalid model "${part.trim()}" in GEMINI_RUMOR_MODELS`
+          );
+        }
+        continue;
+      }
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        ordered.push(normalized);
+      }
+    }
+    if (ordered.length > 0) {
+      if (!seen.has(GEMINI_FINAL_FALLBACK_MODEL)) ordered.push(GEMINI_FINAL_FALLBACK_MODEL);
+      return ordered;
+    }
+  }
+
+  const single = legacySingleModel ? normalizeGeminiModelId(legacySingleModel) : null;
+  if (single && single !== GEMINI_FINAL_FALLBACK_MODEL) {
+    return [
+      single,
+      ...DEFAULT_GEMINI_FALLBACK_MODELS.filter((model) => model !== single),
+    ];
+  }
+
+  return [...DEFAULT_GEMINI_FALLBACK_MODELS];
 }
 
 export interface ExistingRumorContext {
@@ -320,40 +416,69 @@ function toStrictJsonSchema(schema: JsonBatchSchema) {
   };
 }
 
+interface LlmProviderConfig {
+  provider: "gemini" | "openrouter" | null;
+  apiKey?: string;
+  geminiModels: string[];
+  openRouterModels: string[];
+}
+
+/**
+ * Gemini is primary when `GEMINI_API_KEY` is configured. OpenRouter free
+ * routing is retained only as a dormant fallback for environments without a
+ * Gemini key; without either key, callers use deterministic rule evaluation.
+ */
+async function resolveLlmProviderConfig(): Promise<LlmProviderConfig> {
+  const geminiModels = resolveGeminiFallbackModels(
+    await getEnvVar("GEMINI_RUMOR_MODELS"),
+    await getEnvVar("GEMINI_RUMOR_MODEL")
+  );
+  const geminiKey = await getEnvVar("GEMINI_API_KEY");
+  if (geminiKey) {
+    return { provider: "gemini", apiKey: geminiKey, geminiModels, openRouterModels: [] };
+  }
+
+  const openRouterModels = resolveOpenRouterFallbackModels(
+    await getEnvVar("OPENROUTER_RUMOR_MODELS"),
+    await getEnvVar("OPENROUTER_RUMOR_MODEL")
+  );
+  const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
+  if (openRouterKey) {
+    return {
+      provider: "openrouter",
+      apiKey: openRouterKey,
+      geminiModels,
+      openRouterModels,
+    };
+  }
+
+  return { provider: null, geminiModels, openRouterModels };
+}
+
 export async function getRumorEvaluatorInfo(): Promise<{
   mode: EvaluatorMode;
   model: string;
   fallbackModels?: string[];
 }> {
-  const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
-  const fallbackModels = resolveOpenRouterFallbackModels(
-    await getEnvVar("OPENROUTER_RUMOR_MODELS"),
-    await getEnvVar("OPENROUTER_RUMOR_MODEL")
-  );
-  if (openRouterKey) {
+  const config = await resolveLlmProviderConfig();
+  if (config.provider === "gemini") {
     return {
-      mode: "openrouter",
-      model: fallbackModels[0],
-      fallbackModels,
+      mode: "gemini",
+      model: config.geminiModels[0],
+      fallbackModels: config.geminiModels,
     };
   }
-
-  // Legacy Gemini path — preserved intact but disabled while GEMINI_RUMOR_EVAL_ENABLED is false.
-  if (GEMINI_RUMOR_EVAL_ENABLED) {
-    const geminiKey = await getEnvVar("GEMINI_API_KEY");
-    const geminiModel = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
-    if (geminiKey) {
-      return {
-        mode: "gemini",
-        model: geminiModel,
-      };
-    }
+  if (config.provider === "openrouter") {
+    return {
+      mode: "openrouter",
+      model: config.openRouterModels[0],
+      fallbackModels: config.openRouterModels,
+    };
   }
-
   return {
     mode: "rule",
-    model: fallbackModels[0],
-    fallbackModels,
+    model: DEFAULT_GEMINI_RUMOR_MODEL,
+    fallbackModels: [...DEFAULT_GEMINI_FALLBACK_MODELS],
   };
 }
 
@@ -732,6 +857,15 @@ function parseGeminiBatchJson(text: string): GeminiRumorItemResult[] {
   return parseJsonBatch<GeminiRumorItemResult>(text);
 }
 
+export interface GeminiClientLike {
+  interactions: {
+    create(
+      params: Record<string, unknown>,
+      options?: Record<string, unknown>
+    ): Promise<{ output_text?: string }>;
+  };
+}
+
 export interface OpenRouterRuntimeOptions {
   ttftTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -742,7 +876,14 @@ export interface OpenRouterRuntimeOptions {
   warmupRetryDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Injection seam for tests; defaults to a real GoogleGenAI client. */
+  geminiClient?: GeminiClientLike;
+  /** Injection seam for tests; defaults to the KV-backed quota store. */
+  geminiQuotaStore?: GeminiQuotaStore;
 }
+
+/** Provider-neutral alias for the shared LLM runtime options. */
+export type LlmRuntimeOptions = OpenRouterRuntimeOptions;
 
 interface OpenRouterMessagePart {
   type?: string;
@@ -1377,6 +1518,406 @@ async function callOpenRouterWithFallback<T>(params: {
     : new Error("All OpenRouter fallback models failed");
 }
 
+export type GeminiRateLimitKind = "daily-quota" | "burst" | "unknown";
+
+export interface GeminiErrorInfo {
+  status: number | undefined;
+  rateLimitKind: GeminiRateLimitKind | null;
+  retryDelayMs: number | null;
+  message: string;
+}
+
+function collectErrorText(err: unknown): string {
+  const parts: string[] = [];
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > 5 || value === null || value === undefined) return;
+    if (typeof value === "string") {
+      parts.push(value);
+      return;
+    }
+    if (value instanceof Error) {
+      parts.push(value.name, value.message);
+      walk((value as Error & { cause?: unknown }).cause, depth + 1);
+      const record = value as unknown as Record<string, unknown>;
+      for (const key of ["body", "error", "details"]) {
+        try {
+          walk(record[key], depth + 1);
+        } catch {
+          // Ignore exotic getters on SDK error objects.
+        }
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const element of value) walk(element, depth + 1);
+      return;
+    }
+    if (typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      for (const key of ["message", "name", "code", "body", "error", "details", "cause", "retryDelay"]) {
+        try {
+          walk(record[key], depth + 1);
+        } catch {
+          // Ignore exotic getters on SDK error objects.
+        }
+      }
+      try {
+        parts.push(JSON.stringify(value)?.slice(0, 2000) ?? "");
+      } catch {
+        // Ignore unserializable values.
+      }
+    }
+  };
+  walk(err, 0);
+  return parts.join(" ");
+}
+
+/**
+ * Classify a Gemini error. A 429 is a daily-quota error when the payload
+ * references per-day/requests-per-day limits or `quota_exceeded`; those must
+ * skip to the next model immediately. Per-minute/per-second limits
+ * (`rate_limit_exceeded`, `too_many_requests`, RetryInfo `retryDelay`) are
+ * burst errors that warrant exponential backoff on the same model.
+ */
+export function classifyGeminiError(err: unknown): GeminiErrorInfo {
+  const record = (err ?? {}) as {
+    status?: unknown;
+    statusCode?: unknown;
+    cause?: { status?: unknown; statusCode?: unknown };
+    headers?: { get?: (name: string) => string | null };
+  };
+  const status =
+    typeof record.status === "number"
+      ? record.status
+      : typeof record.statusCode === "number"
+        ? record.statusCode
+        : typeof record.cause?.status === "number"
+          ? record.cause.status
+          : typeof record.cause?.statusCode === "number"
+            ? record.cause.statusCode
+            : undefined;
+
+  const text = collectErrorText(err);
+  const lower = text.toLowerCase();
+  const squashed = lower.replace(/[\s_-]+/g, "");
+
+  let rateLimitKind: GeminiRateLimitKind | null = null;
+  if (status === 429) {
+    if (
+      squashed.includes("perday") ||
+      squashed.includes("requestsperday") ||
+      squashed.includes("quotaexceeded") ||
+      squashed.includes("dailyquota") ||
+      lower.includes("per day")
+    ) {
+      rateLimitKind = "daily-quota";
+    } else if (
+      squashed.includes("perminute") ||
+      squashed.includes("persecond") ||
+      squashed.includes("ratelimitexceeded") ||
+      squashed.includes("toomanyrequests")
+    ) {
+      rateLimitKind = "burst";
+    } else {
+      rateLimitKind = "unknown";
+    }
+  }
+
+  let retryDelayMs: number | null = null;
+  const retryAfterHeader = (() => {
+    try {
+      return record.headers?.get?.("retry-after") ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  if (retryAfterHeader) {
+    const seconds = Number(retryAfterHeader);
+    if (Number.isFinite(seconds) && seconds > 0) retryDelayMs = Math.round(seconds * 1000);
+  }
+  if (retryDelayMs === null) {
+    const match =
+      text.match(/"retryDelay"\s*:\s*"([\d.]+)s"/) ??
+      text.match(/retryDelay\D{0,30}?([\d.]+)\s*s/i) ??
+      text.match(/retry in\s+([\d.]+)\s*s/i) ??
+      text.match(/retry after\s+([\d.]+)\s*s/i);
+    if (match) {
+      const seconds = Number(match[1]);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        retryDelayMs = Math.round(seconds * 1000);
+      }
+    }
+  }
+
+  return { status, rateLimitKind, retryDelayMs, message: text.slice(0, 500) };
+}
+
+class GeminiRateLimiter {
+  private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly nowFn: () => number;
+  private readonly lastStartByModel = new Map<string, number>();
+  private readonly blockedUntilByModel = new Map<string, number>();
+
+  constructor(
+    sleepFn: (ms: number) => Promise<void>,
+    nowFn: () => number
+  ) {
+    this.sleepFn = sleepFn;
+    this.nowFn = nowFn;
+  }
+
+  private minIntervalMs(model: string): number {
+    return Math.ceil(60_000 / getGeminiModelLimits(model).rpm) + 500;
+  }
+
+  noteBurst(model: string, delayMs: number): void {
+    const clamped = Math.max(1_000, Math.min(65_000, Math.round(delayMs)));
+    const current = this.blockedUntilByModel.get(model) ?? 0;
+    this.blockedUntilByModel.set(model, Math.max(current, this.nowFn() + clamped));
+  }
+
+  async acquire(model: string): Promise<void> {
+    while (true) {
+      const now = this.nowFn();
+      let waitMs = 0;
+      const blockedUntil = this.blockedUntilByModel.get(model) ?? 0;
+      if (blockedUntil > now) waitMs = Math.max(waitMs, blockedUntil - now);
+      const lastStart = this.lastStartByModel.get(model);
+      if (lastStart !== undefined) {
+        const earliest = lastStart + this.minIntervalMs(model);
+        if (earliest > now) waitMs = Math.max(waitMs, earliest - now);
+      }
+      if (waitMs <= 0) {
+        this.lastStartByModel.set(model, this.nowFn());
+        return;
+      }
+      await this.sleepFn(waitMs);
+      // If a custom clock (e.g., unit test) did not advance time, avoid spinning forever.
+      if (this.nowFn() <= now) {
+        this.blockedUntilByModel.delete(model);
+        this.lastStartByModel.set(model, this.nowFn());
+        return;
+      }
+    }
+  }
+}
+
+interface GeminiRunState {
+  limiter: GeminiRateLimiter;
+  quotaStore: GeminiQuotaStore;
+  quotaCache: Map<string, GeminiQuotaState>;
+  degradedModels: Set<string>;
+  exhaustedModels: Set<string>;
+  failureCounts: Map<string, number>;
+  hasSucceededOnce: boolean;
+}
+
+function createGeminiRunState(runtimeOptions: OpenRouterRuntimeOptions): GeminiRunState {
+  const sleepFn = runtimeOptions.sleep ?? defaultSleep;
+  const nowFn = runtimeOptions.now ?? (() => Date.now());
+  return {
+    limiter: new GeminiRateLimiter(sleepFn, nowFn),
+    quotaStore: runtimeOptions.geminiQuotaStore ?? getDefaultGeminiQuotaStore(),
+    quotaCache: new Map(),
+    degradedModels: new Set(),
+    exhaustedModels: new Set(),
+    failureCounts: new Map(),
+    hasSucceededOnce: false,
+  };
+}
+
+async function loadGeminiQuotaState(
+  runState: GeminiRunState,
+  model: string,
+  nowMs: number
+): Promise<GeminiQuotaState | null> {
+  const cached = runState.quotaCache.get(model);
+  if (cached) return cached;
+  let state: GeminiQuotaState | null = null;
+  try {
+    state = await runState.quotaStore.get(model, nowMs);
+  } catch {
+    state = null;
+  }
+  if (state) runState.quotaCache.set(model, state);
+  return state;
+}
+
+async function isGeminiModelAvailable(
+  runState: GeminiRunState,
+  model: string,
+  nowMs: number
+): Promise<boolean> {
+  if (runState.degradedModels.has(model) || runState.exhaustedModels.has(model)) return false;
+  const state = await loadGeminiQuotaState(runState, model, nowMs);
+  if (!state) return true;
+  if (state.disabledUntilMs > nowMs || state.exhaustedUntilMs > nowMs) return false;
+  if (state.count >= getGeminiModelLimits(model).dailyBudget) return false;
+  return true;
+}
+
+async function recordGeminiAttempt(
+  runState: GeminiRunState,
+  model: string,
+  nowMs: number
+): Promise<void> {
+  try {
+    await runState.quotaStore.recordAttempt(model, nowMs);
+  } catch {
+    // Quota bookkeeping is best-effort.
+  }
+  const cached = runState.quotaCache.get(model);
+  if (cached) cached.count++;
+  else runState.quotaCache.set(model, { count: 1, exhaustedUntilMs: 0, disabledUntilMs: 0 });
+}
+
+/**
+ * Call Gemini with quota-aware fallback: models already known to be
+ * daily-quota exhausted (persisted), over their proactive daily budget, or
+ * degraded in this run are skipped. Daily-quota 429s mark the model
+ * exhausted until the Pacific-midnight reset and fall through immediately;
+ * burst 429s back off exponentially and retry the same model; transient
+ * failures retry once then move to the next model. TPM (250K/min) needs no
+ * handling at our batch sizes (~6K input tokens per request).
+ */
+async function callGeminiWithFallback<T>(params: {
+  client: GeminiClientLike;
+  models: string[];
+  systemInstruction: string;
+  responseSchema: JsonBatchSchema;
+  inputJson: string;
+  batchSize: number;
+  runState: GeminiRunState;
+  runtimeOptions: OpenRouterRuntimeOptions;
+}): Promise<{ items: T[]; resolvedModel: string }> {
+  const sleepFn = params.runtimeOptions.sleep ?? defaultSleep;
+  const nowFn = params.runtimeOptions.now ?? (() => Date.now());
+  const timeoutMs = computeTotalTimeoutMs(
+    params.batchSize,
+    params.runtimeOptions.totalTimeoutMs
+  );
+  let lastError: unknown = null;
+
+  for (const model of params.models) {
+    if (!(await isGeminiModelAvailable(params.runState, model, nowFn()))) {
+      continue;
+    }
+
+    let attempt = 0;
+    while (attempt < GEMINI_MAX_BURST_ATTEMPTS) {
+      await params.runState.limiter.acquire(model);
+      await recordGeminiAttempt(params.runState, model, nowFn());
+      attempt++;
+
+      try {
+        const result = await callGeminiRumorBatch({
+          client: params.client,
+          model,
+          systemInstruction: params.systemInstruction,
+          responseSchema: params.responseSchema,
+          inputJson: params.inputJson,
+          timeoutMs,
+        });
+        if (result.items.length === 0) {
+          throw new Error(`Gemini returned empty or unparseable JSON items (${model})`);
+        }
+        params.runState.hasSucceededOnce = true;
+        return { items: result.items as T[], resolvedModel: model };
+      } catch (err) {
+        lastError = err;
+        const info = classifyGeminiError(err);
+
+        if (info.status === 401 || info.status === 403) {
+          console.error(
+            `[gemini rumor eval] ${model} auth failed (${info.status}), aborting Gemini chain: ${info.message}`
+          );
+          throw err;
+        }
+
+        if (info.status === 429 && info.rateLimitKind === "daily-quota") {
+          const now = nowFn();
+          const until = getNextPacificMidnightMs(now) + GEMINI_DAILY_QUOTA_BUFFER_MS;
+          params.runState.exhaustedModels.add(model);
+          try {
+            await params.runState.quotaStore.markExhausted(model, until, now);
+          } catch {
+            // Best-effort persistence; in-run exclusion above still applies.
+          }
+          const cached = params.runState.quotaCache.get(model);
+          if (cached) cached.exhaustedUntilMs = until;
+          console.warn(
+            `[gemini rumor eval] ${model} daily quota exhausted (RPD), falling back to next model until ${new Date(until).toISOString()}: ${info.message}`
+          );
+          break;
+        }
+
+        if (info.status === 429) {
+          const delayMs =
+            info.retryDelayMs ??
+            Math.min(65_000, 4_000 * 2 ** (attempt - 1));
+          params.runState.limiter.noteBurst(model, delayMs);
+          if (attempt < GEMINI_MAX_BURST_ATTEMPTS) {
+            console.warn(
+              `[gemini rumor eval] ${model} burst rate-limited (429), backing off ${delayMs}ms and retrying same model`
+            );
+            continue;
+          }
+          params.runState.degradedModels.add(model);
+          console.warn(
+            `[gemini rumor eval] ${model} burst rate-limit persisted, falling back to next model: ${info.message}`
+          );
+          break;
+        }
+
+        if (info.status === 404) {
+          const now = nowFn();
+          const until = now + GEMINI_DISABLED_COOLDOWN_MS;
+          params.runState.degradedModels.add(model);
+          try {
+            await params.runState.quotaStore.markDisabled(model, until, now);
+          } catch {
+            // Best-effort persistence.
+          }
+          console.warn(
+            `[gemini rumor eval] ${model} not found (404), disabling for 7 days and falling back: ${info.message}`
+          );
+          break;
+        }
+
+        if (info.status === 400) {
+          params.runState.degradedModels.add(model);
+          console.warn(
+            `[gemini rumor eval] ${model} rejected request (400), falling back to next model: ${info.message}`
+          );
+          break;
+        }
+
+        const failureCount = (params.runState.failureCounts.get(model) ?? 0) + 1;
+        params.runState.failureCounts.set(model, failureCount);
+        if (failureCount >= 2) params.runState.degradedModels.add(model);
+
+        if (attempt < 2) {
+          const delayMs = params.runtimeOptions.warmupRetryDelayMs ?? 2_000;
+          console.warn(
+            `[gemini rumor eval] ${model} transient failure, retrying once after ${delayMs}ms: ${info.message}`
+          );
+          if (delayMs > 0) await sleepFn(delayMs);
+          continue;
+        }
+
+        console.warn(
+          `[gemini rumor eval] ${model} failed, trying next fallback: ${info.message}`
+        );
+        break;
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("All Gemini fallback models failed or are quota-exhausted");
+}
+
 function buildRumorChunks(
   entries: Array<{ source: SourceConfig; candidate: RawCandidate }>,
   maxItems = RUMOR_BATCH_SIZE,
@@ -1408,27 +1949,31 @@ function buildRumorChunks(
 }
 
 /**
- * Legacy Gemini rumor evaluator — preserved intact for future re-enabling,
- * currently disabled via `GEMINI_RUMOR_EVAL_ENABLED = false`.
+ * Single Gemini Interactions API call. SDK-internal retries are disabled so
+ * `callGeminiWithFallback` alone controls backoff and quota classification.
  */
 async function callGeminiRumorBatch(params: {
-  client: GoogleGenAI;
+  client: GeminiClientLike;
   model: string;
   systemInstruction: string;
   responseSchema: JsonBatchSchema;
   inputJson: string;
+  timeoutMs?: number;
 }): Promise<{ items: GeminiRumorItemResult[]; resolvedModel: string }> {
-  const interaction = await params.client.interactions.create({
-    model: params.model,
-    system_instruction: params.systemInstruction,
-    input: params.inputJson,
-    store: false,
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: params.responseSchema,
+  const interaction = await params.client.interactions.create(
+    {
+      model: params.model,
+      system_instruction: params.systemInstruction,
+      input: params.inputJson,
+      store: false,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: params.responseSchema,
+      },
     },
-  });
+    { timeout_ms: params.timeoutMs, retries: { strategy: "none" } }
+  );
 
   const parsedItems = interaction.output_text
     ? parseGeminiBatchJson(interaction.output_text)
@@ -1438,9 +1983,11 @@ async function callGeminiRumorBatch(params: {
 
 /**
  * Generic JSON-batch LLM caller shared by the rumor evaluator and the
- * Korean translator. Reuses the OpenRouter fallback chain, per-run RPM
- * pacing, and cold-start handling; a failed chunk is skipped so callers keep
- * partial results. Returns no items when no provider is configured.
+ * Korean translator. Gemini (primary) uses the quota-aware fallback chain;
+ * `modelChain` lets callers route a task to a specific model subset (e.g.
+ * translation pinned to the high-RPD Lite model). A failed chunk is skipped
+ * so callers keep partial results. Returns no items when no provider is
+ * configured.
  */
 export async function callLlmJsonBatch<T>(params: {
   systemInstruction: string;
@@ -1448,37 +1995,32 @@ export async function callLlmJsonBatch<T>(params: {
   schemaName?: string;
   inputJsons: string[];
   batchSize?: number;
+  /** Gemini model chain override for this call (ignored for OpenRouter). */
+  modelChain?: string[];
   runtimeOptions?: OpenRouterRuntimeOptions;
 }): Promise<{ items: T[]; modelUsed: string | null }> {
   const runtimeOptions = params.runtimeOptions ?? {};
-  let provider: "openrouter" | "gemini" | null = null;
-  let apiKey: string | undefined;
-  let configuredModel: string = DEFAULT_OPENROUTER_RUMOR_MODEL;
-  let fallbackModels: string[] = [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
-
-  const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
-  if (openRouterKey) {
-    provider = "openrouter";
-    apiKey = openRouterKey;
-    fallbackModels = resolveOpenRouterFallbackModels(
-      await getEnvVar("OPENROUTER_RUMOR_MODELS"),
-      await getEnvVar("OPENROUTER_RUMOR_MODEL")
-    );
-    configuredModel = fallbackModels[0];
-  } else if (GEMINI_RUMOR_EVAL_ENABLED) {
-    const geminiKey = await getEnvVar("GEMINI_API_KEY");
-    if (geminiKey) {
-      provider = "gemini";
-      apiKey = geminiKey;
-      configuredModel = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
-    }
-  }
+  const providerConfig = await resolveLlmProviderConfig();
+  const provider = providerConfig.provider;
+  const apiKey = providerConfig.apiKey;
+  const fallbackModels =
+    provider === "gemini"
+      ? params.modelChain?.length
+        ? [...params.modelChain]
+        : providerConfig.geminiModels
+      : providerConfig.openRouterModels;
+  const configuredModel = fallbackModels[0] ?? DEFAULT_GEMINI_RUMOR_MODEL;
 
   if (!provider || !apiKey) {
     return { items: [], modelUsed: null };
   }
 
-  const geminiClient = provider === "gemini" ? new GoogleGenAI({ apiKey }) : null;
+  const geminiClient =
+    provider === "gemini"
+      ? (runtimeOptions.geminiClient ??
+        (new GoogleGenAI({ apiKey }) as unknown as GeminiClientLike))
+      : null;
+  const geminiRunState = provider === "gemini" ? createGeminiRunState(runtimeOptions) : null;
   const runState: OpenRouterRunState = {
     rateLimiter: new OpenRouterRateLimiter(runtimeOptions),
     degradedModels: new Set<string>(),
@@ -1504,12 +2046,15 @@ export async function callLlmJsonBatch<T>(params: {
               runState,
               runtimeOptions,
             })
-          : await callGeminiRumorBatch({
+          : await callGeminiWithFallback<T>({
               client: geminiClient!,
-              model: configuredModel,
+              models: fallbackModels,
               systemInstruction: params.systemInstruction,
               responseSchema: params.schema,
               inputJson,
+              batchSize: params.batchSize ?? RUMOR_BATCH_SIZE,
+              runState: geminiRunState!,
+              runtimeOptions,
             });
       items.push(...(result.items as T[]));
       modelUsed = result.resolvedModel || configuredModel;
@@ -1545,27 +2090,18 @@ export async function evaluateRumorBatch(
 
   let provider: "openrouter" | "gemini" | null = null;
   let apiKey: string | undefined;
-  let configuredModel: string = DEFAULT_OPENROUTER_RUMOR_MODEL;
+  let configuredModel: string = DEFAULT_GEMINI_RUMOR_MODEL;
+  let geminiFallbackModels: string[] = [...DEFAULT_GEMINI_FALLBACK_MODELS];
   let openRouterFallbackModels: string[] = [...DEFAULT_OPENROUTER_FALLBACK_MODELS];
 
   if (allowLlm) {
-    const openRouterKey = await getEnvVar("OPENROUTER_API_KEY");
-    if (openRouterKey) {
-      provider = "openrouter";
-      apiKey = openRouterKey;
-      openRouterFallbackModels = resolveOpenRouterFallbackModels(
-        await getEnvVar("OPENROUTER_RUMOR_MODELS"),
-        await getEnvVar("OPENROUTER_RUMOR_MODEL")
-      );
-      configuredModel = openRouterFallbackModels[0];
-    } else if (GEMINI_RUMOR_EVAL_ENABLED) {
-      const geminiKey = await getEnvVar("GEMINI_API_KEY");
-      if (geminiKey) {
-        provider = "gemini";
-        apiKey = geminiKey;
-        configuredModel = (await getEnvVar("GEMINI_RUMOR_MODEL")) || DEFAULT_GEMINI_RUMOR_MODEL;
-      }
-    }
+    const providerConfig = await resolveLlmProviderConfig();
+    provider = providerConfig.provider;
+    apiKey = providerConfig.apiKey;
+    geminiFallbackModels = providerConfig.geminiModels;
+    openRouterFallbackModels = providerConfig.openRouterModels;
+    configuredModel =
+      provider === "openrouter" ? openRouterFallbackModels[0] : geminiFallbackModels[0];
   }
 
   if (!provider || !apiKey) {
@@ -1583,7 +2119,12 @@ export async function evaluateRumorBatch(
   const responseSchema =
     domain === "hardware" ? HARDWARE_RUMOR_BATCH_JSON_SCHEMA : AI_RUMOR_BATCH_JSON_SCHEMA;
 
-  const geminiClient = provider === "gemini" ? new GoogleGenAI({ apiKey }) : null;
+  const geminiClient =
+    provider === "gemini"
+      ? (runtimeOptions.geminiClient ??
+        (new GoogleGenAI({ apiKey }) as unknown as GeminiClientLike))
+      : null;
+  const geminiRunState = provider === "gemini" ? createGeminiRunState(runtimeOptions) : null;
   const openRouterRunState: OpenRouterRunState = {
     rateLimiter: new OpenRouterRateLimiter(runtimeOptions),
     degradedModels: new Set<string>(),
@@ -1632,12 +2173,15 @@ export async function evaluateRumorBatch(
               runState: openRouterRunState,
               runtimeOptions,
             })
-          : await callGeminiRumorBatch({
+          : await callGeminiWithFallback<GeminiRumorItemResult>({
               client: geminiClient!,
-              model: configuredModel,
+              models: geminiFallbackModels,
               systemInstruction,
               responseSchema,
               inputJson,
+              batchSize: chunk.length,
+              runState: geminiRunState!,
+              runtimeOptions,
             });
 
       batchModel = batchResult.resolvedModel || configuredModel;

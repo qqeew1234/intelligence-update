@@ -3,16 +3,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   buildOfficialItem,
+  callLlmJsonBatch,
+  classifyGeminiError,
+  DEFAULT_GEMINI_FALLBACK_MODELS,
   DEFAULT_OPENROUTER_FALLBACK_MODELS,
   DEFAULT_OPENROUTER_RUMOR_MODEL,
   evaluateRumorBatch,
-  GEMINI_RUMOR_EVAL_ENABLED,
   getRumorEvaluatorInfo,
   OPENROUTER_API_URL,
   OPENROUTER_AUTO_FREE_MODEL,
+  resolveGeminiFallbackModels,
   resolveOpenRouterFallbackModels,
   resolveOpenRouterFreeModel,
 } from "./summarizer";
+import {
+  createMemoryGeminiQuotaStore,
+  getNextPacificMidnightMs,
+} from "./geminiQuota";
 import type { RawCandidate, SourceConfig } from "./types";
 
 const source: SourceConfig = {
@@ -126,8 +133,16 @@ async function withEnv(
   overrides: Record<string, string | undefined>,
   fn: () => Promise<void>
 ) {
+  // Gemini keys are cleared by default so OpenRouter-only tests stay
+  // deterministic regardless of the developer's shell environment.
+  const allOverrides: Record<string, string | undefined> = {
+    GEMINI_API_KEY: undefined,
+    GEMINI_RUMOR_MODELS: undefined,
+    GEMINI_RUMOR_MODEL: undefined,
+    ...overrides,
+  };
   const previous = new Map<string, string | undefined>();
-  for (const [key, value] of Object.entries(overrides)) {
+  for (const [key, value] of Object.entries(allOverrides)) {
     previous.set(key, process.env[key]);
     if (value === undefined) {
       delete process.env[key];
@@ -146,6 +161,29 @@ async function withEnv(
       }
     }
   }
+}
+
+function makeFakeGeminiClient(calls: string[]) {
+  return {
+    interactions: {
+      create: async (params: any) => {
+        calls.push(params.model);
+        const input = JSON.parse(params.input) as { candidates: Array<{ id: string }> };
+        const items = input.candidates.map((c) => sampleEvalItem(c.id));
+        return { output_text: JSON.stringify({ items }) };
+      },
+    },
+  };
+}
+
+function geminiEntry(id: string) {
+  return {
+    source: rumorSource,
+    candidate: {
+      ...candidate(`Candidate ${id}`, `Body for ${id}`),
+      externalId: id,
+    },
+  };
 }
 
 test("resolveOpenRouterFreeModel enforces free-only models and allows stealth/tinsel-alpha", () => {
@@ -183,60 +221,47 @@ test("resolveOpenRouterFallbackModels prioritizes specified free models and keep
   );
 });
 
-test("legacy Gemini evaluation is disabled when only GEMINI_API_KEY is configured", async () => {
-  assert.equal(GEMINI_RUMOR_EVAL_ENABLED, false);
+test("Gemini evaluation is enabled when GEMINI_API_KEY is configured", async () => {
+  const calls: string[] = [];
+  await withEnv(
+    {
+      OPENROUTER_API_KEY: undefined,
+      OPENROUTER_RUMOR_MODELS: undefined,
+      OPENROUTER_RUMOR_MODEL: undefined,
+      GEMINI_API_KEY: "test-gemini-key",
+    },
+    async () => {
+      const info = await getRumorEvaluatorInfo();
+      assert.deepEqual(info, {
+        mode: "gemini",
+        model: DEFAULT_GEMINI_FALLBACK_MODELS[0],
+        fallbackModels: [...DEFAULT_GEMINI_FALLBACK_MODELS],
+      });
 
-  const originalFetch = globalThis.fetch;
-  let fetchCalled = false;
-  globalThis.fetch = (async () => {
-    fetchCalled = true;
-    throw new Error("fetch should not be called when Gemini is disabled and OpenRouter key is absent");
-  }) as typeof fetch;
+      const result = await evaluateRumorBatch(
+        [geminiEntry("rumor-gemini-1")],
+        true,
+        [],
+        "ai",
+        {
+          geminiClient: makeFakeGeminiClient(calls),
+          geminiQuotaStore: createMemoryGeminiQuotaStore(),
+          sleep: async () => {},
+        }
+      );
 
-  try {
-    await withEnv(
-      {
-        OPENROUTER_API_KEY: undefined,
-        OPENROUTER_RUMOR_MODELS: undefined,
-        OPENROUTER_RUMOR_MODEL: undefined,
-        GEMINI_API_KEY: "test-gemini-key",
-      },
-      async () => {
-        const info = await getRumorEvaluatorInfo();
-        assert.deepEqual(info, {
-          mode: "rule",
-          model: DEFAULT_OPENROUTER_RUMOR_MODEL,
-          fallbackModels: [...DEFAULT_OPENROUTER_FALLBACK_MODELS],
-        });
-
-        const result = await evaluateRumorBatch(
-          [
-            {
-              source: rumorSource,
-              candidate: candidate(
-                "Spotted new feature flag for upcoming model",
-                "Hidden UI strings spotted in web client."
-              ),
-            },
-          ],
-          true
-        );
-
-        assert.equal(fetchCalled, false);
-        assert.equal(result.llmEvaluatedCount, 0);
-        assert.equal(result.geminiEvaluatedCount, 0);
-        assert.equal(result.modelUsed, null);
-        assert.equal(result.items.length, 1);
-        assert.equal(result.items[0].evaluatedBy, "rule");
-        assert.equal(result.items[0].rumor?.evaluatedBy, "rule");
-      }
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+      assert.deepEqual(calls, ["gemini-4-hydrogen"]);
+      assert.equal(result.llmEvaluatedCount, 1);
+      assert.equal(result.geminiEvaluatedCount, 1);
+      assert.equal(result.modelUsed, "gemini-4-hydrogen");
+      assert.equal(result.items[0].evaluatedBy, "gemini");
+      assert.equal(result.items[0].rumor?.evaluatedBy, "gemini");
+      assert.equal(result.items[0].rumor?.model, "gemini-4-hydrogen");
+    }
+  );
 });
 
-test("getRumorEvaluatorInfo prefers OpenRouter fallback chain even when GEMINI_API_KEY is set", async () => {
+test("getRumorEvaluatorInfo prefers Gemini chain when both keys are set", async () => {
   await withEnv(
     {
       OPENROUTER_API_KEY: "test-openrouter-key",
@@ -247,11 +272,104 @@ test("getRumorEvaluatorInfo prefers OpenRouter fallback chain even when GEMINI_A
     async () => {
       const info = await getRumorEvaluatorInfo();
       assert.deepEqual(info, {
+        mode: "gemini",
+        model: "gemini-4-hydrogen",
+        fallbackModels: [...DEFAULT_GEMINI_FALLBACK_MODELS],
+      });
+    }
+  );
+});
+
+test("getRumorEvaluatorInfo uses OpenRouter only when no Gemini key is set", async () => {
+  await withEnv(
+    {
+      OPENROUTER_API_KEY: "test-openrouter-key",
+      OPENROUTER_RUMOR_MODELS: undefined,
+      OPENROUTER_RUMOR_MODEL: undefined,
+      GEMINI_API_KEY: undefined,
+    },
+    async () => {
+      const info = await getRumorEvaluatorInfo();
+      assert.deepEqual(info, {
         mode: "openrouter",
         model: "stealth/tinsel-alpha",
         fallbackModels: [...DEFAULT_OPENROUTER_FALLBACK_MODELS],
       });
     }
+  );
+});
+
+test("resolveGeminiFallbackModels defaults to the quota-aware chain and always ends with Lite", () => {
+  assert.deepEqual(resolveGeminiFallbackModels(), [
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+  ]);
+  assert.deepEqual(
+    resolveGeminiFallbackModels("gemini-3.8-flash, gemini-4-hydrogen, gemini-3.8-flash"),
+    ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+  );
+  // Legacy single-model env holding the old Lite default must not pin the chain.
+  assert.deepEqual(
+    resolveGeminiFallbackModels(undefined, "gemini-3.5-flash-lite"),
+    [...DEFAULT_GEMINI_FALLBACK_MODELS]
+  );
+  assert.deepEqual(resolveGeminiFallbackModels(undefined, "gemini-3.1-flash-lite"), [
+    "gemini-3.1-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+  ]);
+  assert.deepEqual(resolveGeminiFallbackModels("gpt-4o, gemini-3.6-flash"), [
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+  ]);
+});
+
+test("classifyGeminiError distinguishes daily quota from burst rate limits", () => {
+  const daily = Object.assign(
+    new Error(
+      "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier (quota_exceeded)"
+    ),
+    { status: 429 }
+  );
+  const dailyInfo = classifyGeminiError(daily);
+  assert.equal(dailyInfo.status, 429);
+  assert.equal(dailyInfo.rateLimitKind, "daily-quota");
+
+  const burst = Object.assign(
+    new Error("Please retry in 13.5s. RATE_LIMIT_EXCEEDED"),
+    { status: 429 }
+  );
+  const burstInfo = classifyGeminiError(burst);
+  assert.equal(burstInfo.rateLimitKind, "burst");
+  assert.equal(burstInfo.retryDelayMs, 13500);
+
+  const retryInfo = Object.assign(new Error("RESOURCE_EXHAUSTED"), {
+    status: 429,
+    details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "7s" }],
+  });
+  const retryInfoClassified = classifyGeminiError(retryInfo);
+  assert.equal(retryInfoClassified.retryDelayMs, 7000);
+});
+
+test("getNextPacificMidnightMs handles PST, PDT, and DST spring-forward", () => {
+  // Winter (PST, UTC-8): Jan 15 04:00 PST -> Jan 16 00:00 PST = 08:00Z.
+  assert.equal(
+    getNextPacificMidnightMs(Date.UTC(2026, 0, 15, 12, 0)),
+    Date.UTC(2026, 0, 16, 8, 0)
+  );
+  // Spring-forward day (Mar 8 2026, PDT by morning): Mar 8 03:00 PDT -> Mar 9 00:00 PDT = 07:00Z.
+  assert.equal(
+    getNextPacificMidnightMs(Date.UTC(2026, 2, 8, 10, 0)),
+    Date.UTC(2026, 2, 9, 7, 0)
+  );
+  // Fall-back eve (Oct 31 23:00 PDT): next midnight is Nov 1 00:00 PDT = 07:00Z.
+  assert.equal(
+    getNextPacificMidnightMs(Date.UTC(2026, 10, 1, 6, 0)),
+    Date.UTC(2026, 10, 1, 7, 0)
   );
 });
 
@@ -613,4 +731,153 @@ test("evaluateRumorBatch enforces 20 RPM pacing, respects 429 Retry-After, and h
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("Gemini daily-quota 429 falls through to the next model and stays exhausted for later chunks", async () => {
+  const calls: string[] = [];
+  const quotaStore = createMemoryGeminiQuotaStore();
+  const client = {
+    interactions: {
+      create: async (params: any) => {
+        calls.push(params.model);
+        if (params.model === "gemini-4-hydrogen") {
+          throw Object.assign(
+            new Error(
+              "Quota exceeded for metric: generate_content_free_tier_requests, quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+            ),
+            { status: 429 }
+          );
+        }
+        const input = JSON.parse(params.input) as { candidates: Array<{ id: string }> };
+        const items = input.candidates.map((c) => sampleEvalItem(c.id));
+        return { output_text: JSON.stringify({ items }) };
+      },
+    },
+  };
+
+  await withEnv({ GEMINI_API_KEY: "test-gemini-key" }, async () => {
+    const entries = Array.from({ length: 11 }, (_, i) => geminiEntry(`rumor-dq-${i + 1}`));
+    const result = await evaluateRumorBatch(entries, true, [], "ai", {
+      geminiClient: client,
+      geminiQuotaStore: quotaStore,
+      sleep: async () => {},
+    });
+
+    // Chunk 1: hydrogen (daily quota) -> 3.8-flash. Chunk 2 must skip hydrogen.
+    assert.deepEqual(calls, ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.8-flash"]);
+    assert.equal(result.llmEvaluatedCount, 11);
+    assert.equal(result.geminiEvaluatedCount, 11);
+    assert.equal(result.modelUsed, "gemini-3.8-flash");
+    assert.equal(result.items[0].evaluatedBy, "gemini");
+    assert.equal(result.items[0].rumor?.model, "gemini-3.8-flash");
+
+    const hydrogenState = await quotaStore.get("gemini-4-hydrogen", Date.now());
+    assert.ok(hydrogenState);
+    assert.ok(hydrogenState.exhaustedUntilMs > Date.now());
+  });
+});
+
+test("Gemini burst 429 backs off and retries the same model", async () => {
+  const calls: string[] = [];
+  const sleeps: number[] = [];
+  let fakeNow = 1_000_000;
+  let hydrogenAttempts = 0;
+  const client = {
+    interactions: {
+      create: async (params: any) => {
+        calls.push(params.model);
+        if (params.model === "gemini-4-hydrogen" && hydrogenAttempts++ === 0) {
+          throw Object.assign(new Error("Please retry in 2.0s. RATE_LIMIT_EXCEEDED"), {
+            status: 429,
+          });
+        }
+        const input = JSON.parse(params.input) as { candidates: Array<{ id: string }> };
+        const items = input.candidates.map((c) => sampleEvalItem(c.id));
+        return { output_text: JSON.stringify({ items }) };
+      },
+    },
+  };
+
+  await withEnv({ GEMINI_API_KEY: "test-gemini-key" }, async () => {
+    const result = await evaluateRumorBatch([geminiEntry("rumor-burst-1")], true, [], "ai", {
+      geminiClient: client,
+      geminiQuotaStore: createMemoryGeminiQuotaStore(),
+      now: () => fakeNow,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        fakeNow += ms;
+      },
+    });
+
+    assert.deepEqual(calls, ["gemini-4-hydrogen", "gemini-4-hydrogen"]);
+    // 5 RPM pacing dominates the 2s RetryInfo delay: retry starts >= 12.5s later.
+    assert.deepEqual(sleeps, [12_500]);
+    assert.equal(result.llmEvaluatedCount, 1);
+    assert.equal(result.modelUsed, "gemini-4-hydrogen");
+  });
+});
+
+test("Gemini skips a model that already reached its proactive daily budget", async () => {
+  const calls: string[] = [];
+  const quotaStore = createMemoryGeminiQuotaStore();
+  const preseedNow = Date.now();
+  for (let i = 0; i < 18; i++) {
+    await quotaStore.recordAttempt("gemini-4-hydrogen", preseedNow);
+  }
+
+  await withEnv({ GEMINI_API_KEY: "test-gemini-key" }, async () => {
+    const result = await evaluateRumorBatch([geminiEntry("rumor-budget-1")], true, [], "ai", {
+      geminiClient: makeFakeGeminiClient(calls),
+      geminiQuotaStore: quotaStore,
+      sleep: async () => {},
+    });
+
+    assert.deepEqual(calls, ["gemini-3.8-flash"]);
+    assert.equal(result.llmEvaluatedCount, 1);
+    assert.equal(result.modelUsed, "gemini-3.8-flash");
+  });
+});
+
+test("callLlmJsonBatch with an explicit Lite modelChain only calls the Lite model", async () => {
+  const calls: string[] = [];
+  const client = {
+    interactions: {
+      create: async (params: any) => {
+        calls.push(params.model);
+        return { output_text: JSON.stringify({ items: [{ id: "a", titleKo: "제목" }] }) };
+      },
+    },
+  };
+
+  await withEnv({ GEMINI_API_KEY: "test-gemini-key" }, async () => {
+    const result = await callLlmJsonBatch<{ id: string }>({
+      systemInstruction: "Translate.",
+      schema: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { id: { type: "string" } },
+              required: ["id"],
+            },
+            required: ["items"],
+          },
+        },
+        required: ["items"],
+      },
+      inputJsons: [JSON.stringify({ items: [{ id: "a" }] })],
+      modelChain: ["gemini-3.5-flash-lite"],
+      runtimeOptions: {
+        geminiClient: client,
+        geminiQuotaStore: createMemoryGeminiQuotaStore(),
+        sleep: async () => {},
+      },
+    });
+
+    assert.deepEqual(calls, ["gemini-3.5-flash-lite"]);
+    assert.equal(result.items.length, 1);
+    assert.equal(result.modelUsed, "gemini-3.5-flash-lite");
+  });
 });
