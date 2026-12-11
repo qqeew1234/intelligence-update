@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Cpu, Monitor, Moon, Radio, Sparkles, Sun } from "lucide-react";
 import { RelativeTime } from "./FeedTime";
+import { YunyunHubLink } from "./YunyunHubLink";
 import { Button, cn, segmentClass } from "./ui";
 import { getDomainRoutePrefix } from "@/lib/vendors";
 import type { Locale } from "@/lib/i18n/config";
@@ -78,7 +79,16 @@ export function FeedHeader({
   return (
     <header className="mx-auto max-w-feed px-4 pb-3 pt-4 sm:pt-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <YunyunHubLink />
+            <span
+              aria-hidden="true"
+              className="select-none text-sm leading-none text-ink opacity-30"
+            >
+              /
+            </span>
+          </div>
           <Link
             href={`${prefix}${getDomainRoutePrefix(domain)}`}
             translate="no"

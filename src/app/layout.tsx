@@ -96,11 +96,6 @@ export default async function RootLayout({
       </head>
       <body className="min-h-screen bg-canvas font-sans text-ink antialiased selection:bg-tone-info-bg selection:text-tone-info-fg">
         {children}
-        <script
-          src="https://yunyun.page/nav.js"
-          data-position="bottom-right"
-          defer
-        />
       </body>
     </html>
   );

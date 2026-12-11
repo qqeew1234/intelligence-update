@@ -11,7 +11,7 @@ function getScheduledTarget(utcMinutes: number): { domain: Domain; track: Track 
 
 /**
  * Baseline hardening headers applied to every response (pages, API, static assets).
- * CSP allows the inline theme/RSC bootstrap plus the external yunyun.page nav widget.
+ * CSP allows the inline theme/RSC bootstrap.
  */
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
@@ -22,11 +22,11 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "Content-Security-Policy": [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://yunyun.page https://*.yunyun.page",
+    "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    "connect-src 'self' https://yunyun.page https://*.yunyun.page https://intel.yunyun.page",
+    "connect-src 'self'",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

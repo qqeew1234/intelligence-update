@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { YunyunHubLink } from "./YunyunHubLink";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -11,7 +12,8 @@ export function NotFoundFallback({
 }) {
   const prefix = locale === "ko" ? "/ko" : "";
   return (
-    <main className="mx-auto flex max-w-feed flex-col items-start px-4 pb-16 pt-10">
+    <main className="relative mx-auto flex max-w-feed flex-col items-start px-4 pb-16 pt-10">
+      <YunyunHubLink size={28} className="fixed left-3 top-3 z-40 h-7 w-7" />
       <div className="surface-card w-full rounded-lg p-8">
         <h1 className="text-lg font-semibold tracking-tight text-ink">
           {dict.notFound.title}
