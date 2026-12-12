@@ -263,6 +263,14 @@
     border: 1px solid var(--border);
   }
 
+  /* Brand lockup: no text selection / image drag on hub + service logos */
+  .brand-lockup,
+  .brand-lockup a,
+  .brand-lockup img {
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
   .surface-modal {
     background-color: var(--surface);
     border: 1px solid var(--border-strong);

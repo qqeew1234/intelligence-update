@@ -76,41 +76,42 @@ export function FeedHeader({
     document.cookie = `pulse-lang=${target}; path=/; max-age=31536000; samesite=lax`;
   };
 
+  // Service logo + name as one home link. Non-vendor pages have no other
+  // <h1>, so this link is wrapped in one there (vendor pages use the
+  // VendorBreadcrumb heading instead).
+  const serviceBrandLink = (
+    <Link
+      href="/"
+      translate="no"
+      draggable={false}
+      className="flex shrink-0 items-center gap-2"
+    >
+      <img
+        src="/pulse.svg?v=7"
+        alt=""
+        width={32}
+        height={32}
+        draggable={false}
+        className="h-7 w-7 shrink-0 sm:h-8 sm:w-8"
+      />
+      <span className="text-base font-bold tracking-tight text-ink sm:text-lg">
+        Pulse
+      </span>
+    </Link>
+  );
+
   return (
     <header className="mx-auto max-w-feed px-4 pb-3 pt-4 sm:pt-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-          <div className="flex shrink-0 items-center gap-1.5">
-            <YunyunHubLink />
+          <div className="brand-lockup flex shrink-0 items-center gap-2 sm:gap-3">
+            <YunyunHubLink responsive />
             <span
               aria-hidden="true"
-              className="select-none text-sm leading-none text-ink opacity-30"
-            >
-              /
-            </span>
-          </div>
-          <Link
-            href={`${prefix}${getDomainRoutePrefix(domain)}`}
-            translate="no"
-            className="flex shrink-0 items-center gap-2.5"
-          >
-            <img
-              src="/pulse.svg?v=7"
-              alt=""
-              width={32}
-              height={32}
-              className="h-8 w-8 shrink-0"
+              className="h-4 w-px shrink-0 bg-current opacity-20 sm:h-[18px]"
             />
-            {initialVendor ? (
-              <span className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
-                Pulse
-              </span>
-            ) : (
-              <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
-                Pulse
-              </h1>
-            )}
-          </Link>
+            {initialVendor ? serviceBrandLink : <h1>{serviceBrandLink}</h1>}
+          </div>
 
           <nav
             aria-label={dict.aria.feedDomain}
